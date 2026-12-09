@@ -25,18 +25,21 @@ export interface NavItem {
 }
 
 /**
- * The navigation split the header renders in two: the sections every reader
- * navigates by, and the administrative ones folded behind "Mer".
+ * The navigation the header renders: the sections every reader navigates by,
+ * and two groups folded behind "Mer" — tools any member may open, and the
+ * administrative pages.
  *
  * The split is by how often a page is wanted, not by how privileged it is —
  * Prosjekter stays primary because managing projects is a Prosjektleder's whole
- * job, while the stemme catalogue, the categories and the accounts are places
- * you go to set something up and then leave. Keeping the primary row to four
- * links is also what let the header's collapse threshold come down (see
- * `TABLET_WIDTH` in `Header`).
+ * job, while Øving is somewhere you go to practise rather than to find music,
+ * and the stemme catalogue, the categories and the accounts are places you go
+ * to set something up and then leave. Keeping the primary row to four links is
+ * also what let the header's collapse threshold come down (see `TABLET_WIDTH`
+ * in `Header`).
  */
 export interface Navigation {
   primary: NavItem[];
+  tools: NavItem[];
   admin: NavItem[];
 }
 
@@ -63,6 +66,8 @@ export function navigationFor(capabilities: Capabilities): Navigation {
       // member equally.
       { id: "roster", label: "Korpset", href: "/roster" },
     ],
+    // The practice tools read nothing from the API, so nothing gates them.
+    tools: [{ id: "practice", label: "Øving", href: "/practice" }],
     admin: [
       // Music-catalogue admin — Admin or Noteansvarlig.
       ...(capabilities.canManageMusic
@@ -96,5 +101,6 @@ export function sectionFor(pathname: string): string {
     return "parts";
   if (pathname.startsWith("/categories")) return "categories";
   if (pathname.startsWith("/roster")) return "roster";
+  if (pathname.startsWith("/practice")) return "practice";
   return "home"; // "/", "/project/[id]", "/project/[projectId]/set/[id]"
 }
