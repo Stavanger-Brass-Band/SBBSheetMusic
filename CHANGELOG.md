@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.13.0](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.12.1...v2.13.0) (2026-12-09)
+
+
+### Features
+
+* **practice:** add a metronome and a tuplet trainer under Øving ([#80](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/issues/80)) ([0b58435](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/commit/0b584350bdc2d726f9d016f35cfccb2f5f11cb46))
+
 ## [2.12.1](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.12.0...v2.12.1) (2026-10-27)
 
 
