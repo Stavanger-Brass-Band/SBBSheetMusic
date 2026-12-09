@@ -2,9 +2,9 @@
   import { ChevronDown, Menu, X } from "@lucide/svelte";
   import { browser } from "$app/environment";
   import { page } from "$app/state";
-  import { Dropdown, DropdownItem } from "flowbite-svelte";
+  import { Dropdown, DropdownDivider, DropdownItem } from "flowbite-svelte";
   import { auth } from "$lib/stores/auth.svelte";
-  import { navigationFor, sectionFor } from "$lib/navigation";
+  import { navigationFor, sectionFor, type NavItem } from "$lib/navigation";
   import AccountMenu from "$lib/components/AccountMenu.svelte";
   import AccountIdentity from "$lib/components/AccountIdentity.svelte";
   import AccountActions from "$lib/components/AccountActions.svelte";
@@ -17,9 +17,15 @@
    * Narrower than `PHONE_WIDTH` there is never room, whatever roles the user
    * holds. From there up to `TABLET_WIDTH` it depends on how many links those
    * roles produce: past `MAX_TABLET_NAV_LINKS` of them the row collapses rather
-   * than breaking, while a shorter nav — a Musikant's three — keeps its links
-   * down to `PHONE_WIDTH`. Without that the links, which don't shrink, push the
-   * account menu off the right edge; the account is what leaves.
+   * than breaking, while a shorter nav keeps its links down to `PHONE_WIDTH`.
+   * Without that the links, which don't shrink, push the account menu off the
+   * right edge; the account is what leaves.
+   *
+   * Since Øving gave every member a "Mer", the shortest row there is — a member
+   * with no roles: Hjem, Korpset, Mer — is the only one still under the limit.
+   * A Musikant's three links plus "Mer" now collapse below `TABLET_WIDTH` too,
+   * which is right by the same arithmetic as below: an admin's row less
+   * Prosjekter is roughly 760px, whose floor sits above `PHONE_WIDTH`.
    *
    * `TABLET_WIDTH` came down from 1110 to 960 when the administrative pages moved
    * behind "Mer" (see `navigationFor`). The old figure was measured on an admin's
@@ -58,12 +64,15 @@
   // it offers the same destinations before anything has been typed.
   let navigation = $derived(navigationFor(auth));
 
+  /** Everything folded behind "Mer": the tools, then the administrative pages. */
+  let overflow = $derived([...navigation.tools, ...navigation.admin]);
+
   /**
    * What the width rule counts. The "Mer" trigger stands in for the whole
    * overflow: it takes room like a link, and the links behind it take none.
    */
   let navLinkCount = $derived(
-    navigation.primary.length + (navigation.admin.length ? 1 : 0),
+    navigation.primary.length + (overflow.length ? 1 : 0),
   );
 
   let activeSection = $derived(sectionFor(page.url.pathname));
@@ -73,8 +82,8 @@
    * as active in its place, so a reader on Stemmekatalog can still see which
    * section they are in.
    */
-  let adminSectionActive = $derived(
-    navigation.admin.some((item) => item.id === activeSection),
+  let overflowSectionActive = $derived(
+    overflow.some((item) => item.id === activeSection),
   );
 
   let navCollapsed = $derived(
@@ -94,6 +103,17 @@
 </script>
 
 <svelte:window bind:innerWidth={viewportWidth} />
+
+{#snippet moreItem(item: NavItem)}
+  <DropdownItem
+    href={item.href}
+    role="menuitem"
+    class="px-4 py-2.5 text-[13.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] dark:hover:bg-[var(--surface-hover)]"
+    onclick={() => (moreOpen = false)}
+  >
+    {item.label}
+  </DropdownItem>
+{/snippet}
 
 <header class="topbar" class:collapsed={navCollapsed}>
   <div class="inner">
@@ -133,13 +153,13 @@
           {item.label}
         </a>
       {/each}
-      {#if navigation.admin.length}
+      {#if overflow.length}
         {#if navCollapsed}
           <!-- Stacked, the overflow has nothing to hide behind and nothing to
                gain from hiding: a dropdown inside an open menu is worse than a
-               labelled group of links. -->
-          <p class="nav-group">Administrasjon</p>
-          {#each navigation.admin as item (item.id)}
+               list of links. The tools follow the primary links as more of the
+               same; the administrative pages get a label of their own. -->
+          {#each navigation.tools as item (item.id)}
             <a
               href={item.href}
               class="nav-link"
@@ -149,12 +169,25 @@
               {item.label}
             </a>
           {/each}
+          {#if navigation.admin.length}
+            <p class="nav-group">Administrasjon</p>
+            {#each navigation.admin as item (item.id)}
+              <a
+                href={item.href}
+                class="nav-link"
+                class:active={activeSection === item.id}
+                onclick={closeMenu}
+              >
+                {item.label}
+              </a>
+            {/each}
+          {/if}
         {:else}
           <button
             id="nav-more-trigger"
             type="button"
             class="nav-link nav-more"
-            class:active={adminSectionActive}
+            class:active={overflowSectionActive}
             aria-haspopup="menu"
             aria-expanded={moreOpen}
           >
@@ -171,16 +204,15 @@
             role="menu"
             class="min-w-[190px] rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--surface-card)] shadow-[var(--shadow-lg)] dark:bg-[var(--surface-card)]"
           >
-            {#each navigation.admin as item (item.id)}
-              <DropdownItem
-                href={item.href}
-                role="menuitem"
-                class="px-4 py-2.5 text-[13.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] dark:hover:bg-[var(--surface-hover)]"
-                onclick={() => (moreOpen = false)}
-              >
-                {item.label}
-              </DropdownItem>
+            {#each navigation.tools as item (item.id)}
+              {@render moreItem(item)}
             {/each}
+            {#if navigation.admin.length}
+              <DropdownDivider class="my-1 bg-[var(--border-subtle)]" />
+              {#each navigation.admin as item (item.id)}
+                {@render moreItem(item)}
+              {/each}
+            {/if}
           </Dropdown>
         {/if}
       {/if}

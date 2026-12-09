@@ -89,7 +89,11 @@
   /** Whether the roster has been fetched for this session. */
   let rosterLoaded = false;
 
-  let allPages = $derived([...navigation.primary, ...navigation.admin]);
+  let allPages = $derived([
+    ...navigation.primary,
+    ...navigation.tools,
+    ...navigation.admin,
+  ]);
 
   let groups = $derived(
     quickJumpGroups({

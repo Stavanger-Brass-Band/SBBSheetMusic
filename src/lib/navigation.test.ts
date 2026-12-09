@@ -92,9 +92,23 @@ describe("navigationFor", () => {
   it("only offers destinations the reader's roles reach", () => {
     const musikant = navigationFor(capabilitiesFrom(["Musikant"]));
 
-    expect([...musikant.primary, ...musikant.admin].map((i) => i.href)).toEqual(
-      ["/", "/archive", "/roster"],
-    );
+    expect(
+      [...musikant.primary, ...musikant.tools, ...musikant.admin].map(
+        (item) => item.href,
+      ),
+    ).toEqual(["/", "/archive", "/roster", "/practice"]);
+  });
+
+  /**
+   * Øving reads nothing from the API, so there is nothing a role could be
+   * refused there — it's offered to every member, a member with no roles too.
+   */
+  it("offers Øving to every member, whatever their roles", () => {
+    for (const roles of [[], ["Musikant"], ["Admin"]]) {
+      expect(labelsOf(navigationFor(capabilitiesFrom(roles)).tools)).toEqual([
+        "Øving",
+      ]);
+    }
   });
 });
 
@@ -123,6 +137,7 @@ describe("sectionFor", () => {
     expect(sectionFor("/categories")).toBe("categories");
     expect(sectionFor("/users")).toBe("users");
     expect(sectionFor("/roster")).toBe("roster");
+    expect(sectionFor("/practice")).toBe("practice");
   });
 
   /**
@@ -132,7 +147,11 @@ describe("sectionFor", () => {
   it("answers with an id for every link the navigation offers", () => {
     const navigation = navigationFor(capabilitiesFrom(["Admin"]));
 
-    for (const item of [...navigation.primary, ...navigation.admin]) {
+    for (const item of [
+      ...navigation.primary,
+      ...navigation.tools,
+      ...navigation.admin,
+    ]) {
       expect(sectionFor(item.href)).toBe(item.id);
     }
   });

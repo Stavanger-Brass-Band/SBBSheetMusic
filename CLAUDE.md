@@ -232,9 +232,11 @@ accent (`#EA5B0C`).
   loses its active section.
 - **The navigation is data, not markup** (`src/lib/navigation.ts`).
   `navigationFor(capabilities)` returns the `primary` row (Hjem, Arkivliste,
-  Prosjekter, Korpset — capped at four) and the `admin` overflow folded behind
-  "Mer" (Stemmekatalog, Kategorier, Brukere). Every entry is gated on the same
-  flag that guards its page. Two things read it: the `Header`, and `QuickJump`,
+  Prosjekter, Korpset — capped at four) and two groups folded behind "Mer":
+  `tools` (Øving, offered to everyone) and `admin` (Stemmekatalog, Kategorier,
+  Brukere). Every entry is gated on the same flag that guards its page. Since
+  every member has a "Mer" now, a Musikant's row collapses below `TABLET_WIDTH`
+  too. Two things read it: the `Header`, and `QuickJump`,
   which offers the same destinations as its standing answer. The header's
   `TABLET_WIDTH` is measured against the widest row the navigation can produce,
   so re-read the comment there before adding a link.
@@ -253,6 +255,24 @@ accent (`#EA5B0C`).
 - `/roster?member=<id>` opens one member's dialog and then **clears the param**
   (`replaceListUrl`) — it is an instruction, not state, or closing the dialog
   would reopen it. Quick jump's Korpset rows are what link there.
+- **Øving (`/practice`)** — a metronome and a rhythm trainer that plays a tuplet
+  (5 quarters over 3/4, 7 eighths over 3/4, …) against the beats. No API, no
+  guard. The timing model is pure and tested in `src/lib/utils/rhythm.ts`
+  (offsets as fractions of the bar); `src/lib/audio/clickPlayer.svelte.ts`
+  turns it into sound with a Web Audio **look-ahead scheduler** — never time
+  clicks with `setTimeout`, which drifts audibly. The `AudioContext` must be
+  made and resumed inside the user's tap (Safari), the player sets
+  `navigator.audioSession.type = "playback"` so the iOS silent switch doesn't
+  mute it, holds a screen wake lock while playing, and stops when the page is
+  hidden (timers are throttled there). A settings change while playing applies
+  at once, from the point the bar has reached (`#rebookFromNow`) — never "from
+  the next bar", and never by restarting at beat 1, which breaks dragging the
+  tempo slider. Single beats/notes can be muted by tapping them; the mutes are
+  keyed by place in the bar (`ClickKey`) and cleared when a change moves the
+  places (`hasSameClicks`). Tool and settings live in the URL
+  (`?tool=tuplets&meter=3/4&bpm=80&tuplet=5&span=3&mute=p2,t3` — `mute` is
+  lane letter + 1-based number: `p` beats, `s` subdivision, `t` tuplet) so a conductor can send a
+  link to one exercise.
 - `/profile` is self-service, reached from the account menu's "Min profil"
   (`src/lib/components/AccountMenu.svelte`) rather than a nav item — any
   authenticated user may edit their own name/email/password there, same
