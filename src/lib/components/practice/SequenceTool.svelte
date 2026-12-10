@@ -339,8 +339,6 @@
   <!-- Beside the card rather than in it: finding a saved passage is something
      done once on the way in, not part of setting a passage up. -->
   <aside class="side" aria-label="Lagrede partier">
-    <span class="sbb-overline row__label">Lagrede partier</span>
-    <p class="row__note">Lagres i denne nettleseren.</p>
     <SavedSequences
       {params}
       canSave={sequence.bars.length > 0}
@@ -375,14 +373,12 @@
   .side {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    /* Named, so the rule between its sections can reach its edges. */
+    --side-padding-x: 22px;
     background: var(--surface-card);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-lg);
-    padding: 24px 22px;
-  }
-  .side .row__note {
-    margin-bottom: 10px;
+    padding: 24px var(--side-padding-x);
   }
   /* The same two columns as the tempo row and the footer: settings in the
      margin, what they act on to the right. */

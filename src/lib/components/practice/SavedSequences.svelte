@@ -13,8 +13,8 @@
   } from "$lib/utils/savedSequences";
 
   /**
-   * The passages saved on this device: tap one to load it, save the current
-   * one under a name. Saving under a name that's taken updates that passage,
+   * The passages saved on this device, in two sections: the list, where a tap
+   * loads one, and the form that saves the current one under a name. Saving under a name that's taken updates that passage,
    * so the name is the only thing to manage — no separate rename or overwrite.
    *
    * The loaded passage is remembered, so the screen can say when it has been
@@ -95,70 +95,84 @@
     readBarsParam(new URLSearchParams(item.params).get("bars")).length;
 </script>
 
-{#if savedSequences.items.length}
-  <ul class="saved" aria-label="Lagrede partier">
-    {#each savedSequences.items as item (item.id)}
-      <li class="saved__item" class:loaded={item.id === loadedId}>
-        <button
-          type="button"
-          class="saved__load"
-          aria-current={item.id === loadedId ? "true" : undefined}
-          aria-label={`Åpne ${item.name}, ${barCount(item)} takter`}
-          title={`Åpne ${item.name}`}
-          onclick={() => load(item)}
-        >
-          {item.name}
-          <span class="saved__count">{barCount(item)}</span>
-        </button>
-        <button
-          type="button"
-          class="saved__remove"
-          aria-label={`Fjern ${item.name}`}
-          title={`Fjern ${item.name}`}
-          onclick={() => askToRemove(item)}
-        >
-          <X size={14} />
-        </button>
-      </li>
-    {/each}
-  </ul>
-{/if}
-
-<form
-  class="save"
-  onsubmit={(event) => {
-    event.preventDefault();
-    save();
-  }}
->
-  <!-- Flowbite's small input at the selects' height and text size:
-       at its own 26px the theme's 12px corners turned it into a pill. -->
-  <Input
-    size="sm"
-    class="save__name h-[38px] py-0 text-[13px]"
-    aria-label="Navn på partiet"
-    maxlength={MAX_SAVED_NAME_LENGTH}
-    value={name}
-    oninput={(event) =>
-      (typedName = (event.currentTarget as HTMLInputElement).value)}
-  />
-  <Button
-    type="submit"
-    variant="secondary"
-    size="sm"
-    disabled={!canSave || !name.trim()}
-  >
-    <Save size={14} />
-    {showSaved ? "Lagret" : "Lagre"}
-  </Button>
-  {#if savedSequences.writeFailed}
-    <span class="save__status save__status--error" role="alert">
-      Fikk ikke lagret — nettleseren tillater ikke lagring her.
-    </span>
-  {:else if isChanged}
-    <span class="save__status" role="status">Endret siden lagring</span>
+<!-- Two jobs, two sections: opening a passage that is saved, and saving the
+     one on screen — headed apart, so the name field can't be read as one more
+     saved passage. -->
+<section class="part" aria-labelledby="saved-heading">
+  <h2 id="saved-heading" class="sbb-overline part__heading">Lagrede partier</h2>
+  {#if savedSequences.items.length}
+    <ul class="saved">
+      {#each savedSequences.items as item (item.id)}
+        <li class="saved__item" class:loaded={item.id === loadedId}>
+          <button
+            type="button"
+            class="saved__load"
+            aria-current={item.id === loadedId ? "true" : undefined}
+            aria-label={`Åpne ${item.name}, ${barCount(item)} takter`}
+            title={`Åpne ${item.name}`}
+            onclick={() => load(item)}
+          >
+            {item.name}
+            <span class="saved__count">{barCount(item)}</span>
+          </button>
+          <button
+            type="button"
+            class="saved__remove"
+            aria-label={`Fjern ${item.name}`}
+            title={`Fjern ${item.name}`}
+            onclick={() => askToRemove(item)}
+          >
+            <X size={14} />
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="part__note">Ingen lagrede partier ennå.</p>
   {/if}
-</form>
+</section>
+
+<section class="part part--save" aria-labelledby="save-heading">
+  <h2 id="save-heading" class="sbb-overline part__heading">
+    Lagre dette partiet
+  </h2>
+  <p class="part__note">Lagres i denne nettleseren.</p>
+  <form
+    class="save"
+    onsubmit={(event) => {
+      event.preventDefault();
+      save();
+    }}
+  >
+    <!-- Flowbite's small input at the selects' height and text size:
+         at its own 26px the theme's 12px corners turned it into a pill. -->
+    <Input
+      size="sm"
+      class="save__name h-[38px] py-0 text-[13px]"
+      aria-label="Navn på partiet"
+      maxlength={MAX_SAVED_NAME_LENGTH}
+      value={name}
+      oninput={(event) =>
+        (typedName = (event.currentTarget as HTMLInputElement).value)}
+    />
+    <Button
+      type="submit"
+      variant="secondary"
+      size="sm"
+      disabled={!canSave || !name.trim()}
+    >
+      <Save size={14} />
+      {showSaved ? "Lagret" : "Lagre"}
+    </Button>
+  </form>
+  {#if savedSequences.writeFailed}
+    <p class="part__note part__note--error" role="alert">
+      Fikk ikke lagret — nettleseren tillater ikke lagring her.
+    </p>
+  {:else if isChanged}
+    <p class="part__note" role="status">Endret siden lagring</p>
+  {/if}
+</section>
 
 <ConfirmDialog
   bind:open={confirmOpen}
@@ -169,6 +183,30 @@
 />
 
 <style>
+  .part {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  /* The rule between the sections, bled to the card's edges like the rule
+     over the playback bar. */
+  .part--save {
+    margin: 22px calc(-1 * var(--side-padding-x, 22px)) 0;
+    padding: 22px var(--side-padding-x, 22px) 0;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .part__heading {
+    margin: 0;
+    color: var(--text-muted);
+  }
+  .part__note {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-muted);
+  }
+  .part__note--error {
+    color: var(--danger);
+  }
   /* A column in the side card: one passage per line, its name to read in
      full. */
   .saved {
@@ -237,24 +275,18 @@
     box-shadow: inset var(--ring-focus);
   }
 
+  /* The name and its button on one line: what to save it as, and saving. */
   .save {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 8px 10px;
-  }
-  .save {
-    margin-top: 6px;
+    gap: 8px;
   }
   .save > :global(div:has(> .save__name)) {
     flex: 1;
     min-width: 0;
   }
-  .save__status {
-    font-size: 12.5px;
-    color: var(--text-muted);
-  }
-  .save__status--error {
-    color: var(--danger);
+  .save :global(button) {
+    flex-shrink: 0;
+    height: 38px;
   }
 </style>
