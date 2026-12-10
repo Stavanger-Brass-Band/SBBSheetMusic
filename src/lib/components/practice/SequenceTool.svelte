@@ -234,19 +234,23 @@
   >
     <div class="row">
       <div class="row__margin">
-        <span class="sbb-overline row__label">Takter</span>
-        {#if sequence.bars.length}
-          <p class="row__note">
-            {summary}
-            <button
-              type="button"
-              class="text-action"
-              onclick={() => (confirmClearOpen = true)}
-            >
-              Fjern alle
-            </button>
-          </p>
-        {/if}
+        <!-- On a phone the label and the passage's size share a line, the
+             size at the right, to keep the bars near the top. -->
+        <div class="row__heading">
+          <span class="sbb-overline row__label">Takter</span>
+          {#if sequence.bars.length}
+            <p class="row__note">
+              {summary}
+              <button
+                type="button"
+                class="text-action"
+                onclick={() => (confirmClearOpen = true)}
+              >
+                Fjern alle
+              </button>
+            </p>
+          {/if}
+        </div>
         <p class="row__note">
           {sequence.bars.length
             ? "Trykk på en takt for å endre den, eller dra den for å flytte den."
@@ -399,6 +403,21 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
+  }
+  .row__heading {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  @media (max-width: 700px) {
+    .row__heading {
+      flex-direction: row;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      align-self: stretch;
+    }
   }
   .row__label {
     color: var(--text-muted);
