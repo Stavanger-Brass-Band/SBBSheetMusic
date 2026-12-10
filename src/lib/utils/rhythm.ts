@@ -39,6 +39,23 @@ export const METERS: readonly Meter[] = [
   { beats: 12, unit: 8 },
 ];
 
+/**
+ * The metronome's time signatures: the ones that beat evenly — one to four
+ * quarters, three eighths, and the compound eighths beaten in dotted quarters.
+ * Uneven bars (5/8, 7/8) and passages that change between them are what
+ * Taktskifter is for.
+ */
+export const METRONOME_METERS: readonly Meter[] = [
+  { beats: 1, unit: 4 },
+  { beats: 2, unit: 4 },
+  { beats: 3, unit: 4 },
+  { beats: 4, unit: 4 },
+  { beats: 3, unit: 8 },
+  { beats: 6, unit: 8 },
+  { beats: 9, unit: 8 },
+  { beats: 12, unit: 8 },
+];
+
 export function meterLabel(meter: Meter): string {
   return `${meter.beats}/${meter.unit}`;
 }
@@ -59,7 +76,14 @@ export interface Tuplet {
 
 export interface Rhythm {
   meter: Meter;
-  /** Beats per minute, counted in the meter's `unit`. */
+  /**
+   * Notes of the meter's `unit` to a beat: 1, or 3 in a compound meter, which
+   * is beaten in dotted notes — 6/8 in two dotted quarters, 12/8 in four.
+   * Explicit rather than worked out wherever a beat is counted, so a passage
+   * that clicks its 6/8 bars in eighths (Taktskifter) can say so.
+   */
+  notesPerBeat: number;
+  /** Beats per minute: in 3/4 quarters, in 6/8 dotted quarters. */
   tempo: number;
   /** Clicks per beat on the pulse: 1 is the beats alone. */
   subdivision: number;
@@ -96,7 +120,8 @@ export function clickKey(layer: ClickLayer, index: number): ClickKey {
 
 export const MIN_TEMPO = 30;
 export const MAX_TEMPO = 300;
-export const MAX_SUBDIVISION = 4;
+/** The most clicks a beat can be split into: six sixteenths to a dotted beat. */
+export const MAX_SUBDIVISION = 6;
 export const MIN_TUPLET_NOTES = 2;
 export const MAX_TUPLET_NOTES = 9;
 
@@ -104,9 +129,37 @@ export function clampTempo(tempo: number): number {
   return Math.min(MAX_TEMPO, Math.max(MIN_TEMPO, Math.round(tempo)));
 }
 
+/**
+ * Whether a meter is compound — beaten in dotted notes, three to a beat, as
+ * every metronome and conductor does: 6/8, 9/8 and 12/8 (and their sixteenth
+ * cousins). 3/8 stays simple: three beats, not one.
+ */
+export function isCompound(meter: Meter): boolean {
+  return meter.unit >= 8 && meter.beats > 3 && meter.beats % 3 === 0;
+}
+
+/** The `notesPerBeat` a meter is beaten with when nothing says otherwise. */
+export function notesPerBeatFor(meter: Meter): number {
+  return isCompound(meter) ? 3 : 1;
+}
+
+/** Beats in a bar: its notes, or in a compound meter a third of them. */
+export function beatsInBar(rhythm: Rhythm): number {
+  return rhythm.meter.beats / rhythm.notesPerBeat;
+}
+
+/**
+ * What a beat can be split into: a simple beat in two, three or four; a dotted
+ * one in its three notes or their six halves — never two, which would be a
+ * duplet, not a subdivision.
+ */
+export function subdivisionChoices(rhythm: Rhythm): number[] {
+  return rhythm.notesPerBeat === 3 ? [1, 3, 6] : [1, 2, 3, 4];
+}
+
 /** How long one bar lasts at the rhythm's tempo. */
 export function barSeconds(rhythm: Rhythm): number {
-  return (rhythm.meter.beats * 60) / rhythm.tempo;
+  return (beatsInBar(rhythm) * 60) / rhythm.tempo;
 }
 
 /**
@@ -116,7 +169,7 @@ export function barSeconds(rhythm: Rhythm): number {
  * click with it.
  */
 export function clicksInBar(rhythm: Rhythm): Click[] {
-  const { beats } = rhythm.meter;
+  const beats = beatsInBar(rhythm);
   const clicks: Click[] = [];
 
   let subdivisionIndex = 0;
@@ -157,33 +210,6 @@ export function clicksInBar(rhythm: Rhythm): Click[] {
 }
 
 /**
- * Every note of the subdivided bar, the ones on the beat included, as offsets —
- * what the metronome's underdeling lane draws. Unlike the clicks, which leave
- * the on-beat notes to the pulse, this is the whole written rhythm: four
- * åttendeler in 2/4 are four notes, not two clicks between two beats.
- */
-export function subdivisionOffsets(rhythm: Rhythm): number[] {
-  const count = rhythm.meter.beats * rhythm.subdivision;
-  return Array.from({ length: count }, (_, note) => note / count);
-}
-
-/**
- * The click that sounds a note of the underdeling lane. A note on the beat is
- * the beat's own click, so muting it there mutes that beat — the same sound,
- * whichever lane it was tapped in.
- */
-export function subdivisionNoteKey(
-  note: number,
-  subdivision: number,
-): ClickKey {
-  const beat = Math.floor(note / subdivision);
-  const step = note % subdivision;
-  return step === 0
-    ? clickKey("pulse", beat)
-    : clickKey("subdivision", beat * (subdivision - 1) + step - 1);
-}
-
-/**
  * Whether two rhythms have the same clicks in the same places, tempo aside. A
  * single muted note is named by its place, so a change that moves the places
  * has to let go of the mutes rather than silence some other note.
@@ -192,6 +218,7 @@ export function hasSameClicks(a: Rhythm, b: Rhythm): boolean {
   return (
     a.meter.beats === b.meter.beats &&
     a.meter.unit === b.meter.unit &&
+    a.notesPerBeat === b.notesPerBeat &&
     a.subdivision === b.subdivision &&
     a.tuplet?.notes === b.tuplet?.notes &&
     a.tuplet?.spanBeats === b.tuplet?.spanBeats
@@ -199,13 +226,13 @@ export function hasSameClicks(a: Rhythm, b: Rhythm): boolean {
 }
 
 /**
- * The spans a tuplet can be laid over in this meter: every count of beats that
- * divides the bar, so the group repeats a whole number of times.
+ * The spans a tuplet can be laid over in a bar of `beats`: every count of
+ * beats that divides the bar, so the group repeats a whole number of times.
  */
-export function tupletSpans(meter: Meter): number[] {
+export function tupletSpans(beats: number): number[] {
   const spans: number[] = [];
-  for (let span = 1; span <= meter.beats; span++) {
-    if (meter.beats % span === 0) spans.push(span);
+  for (let span = 1; span <= beats; span++) {
+    if (beats % span === 0) spans.push(span);
   }
   return spans;
 }
@@ -268,6 +295,108 @@ export function tupletPhrase(notes: number): string[] {
 }
 
 /**
+ * How a lane writes its notes: the note value (`denominator`, 8 for eighths),
+ * the `groups` they are beamed or bracketed in (indices into the lane's
+ * notes), and the number to print over each group when it is a tuplet — 3 for
+ * a triplet, 5 for a kvintol — or `null` when it isn't.
+ */
+export interface Notation {
+  denominator: number;
+  groups: number[][];
+  tuplet: number | null;
+  /** The notes are dotted: a compound beat, unsplit. */
+  dotted: boolean;
+}
+
+/**
+ * Notes beamed together within a bar of eighths or shorter, each eighth being
+ * a beat: in threes where the bar divides into them (3/8, 6/8, 9/8, 12/8),
+ * otherwise in pairs with a three at the end (2/8, 5/8 as 2+3, 7/8 as 2+2+3).
+ */
+function beatGrouping(beats: number): number[] {
+  if (beats < 2) return [beats];
+  if (beats % 3 === 0) return Array.from({ length: beats / 3 }, () => 3);
+  const groups = Array.from({ length: Math.floor(beats / 2) }, () => 2);
+  if (beats % 2 === 1) groups[groups.length - 1] = 3;
+  return groups;
+}
+
+/**
+ * The subdivided bar as it would be written. A beat split in two is the next
+ * shorter value (quarters into eighths), in three a triplet of that value, in
+ * four the value after it (sixteenths). Split notes are beamed beat by beat;
+ * whole beats short enough to take a beam are beamed as `beatGrouping` says,
+ * and longer ones stand alone.
+ */
+export function subdivisionNotation(rhythm: Rhythm): Notation {
+  const { unit } = rhythm.meter;
+  const beats = beatsInBar(rhythm);
+  const split = rhythm.subdivision;
+
+  // A compound beat is a dotted note, split into its three notes or their six
+  // halves — beamed beat by beat, and no triplet about it.
+  if (rhythm.notesPerBeat === 3) {
+    return {
+      denominator: split === 1 ? unit / 2 : split === 3 ? unit : unit * 2,
+      groups: Array.from({ length: beats }, (_, beat) =>
+        Array.from({ length: split }, (_, step) => beat * split + step),
+      ),
+      tuplet: null,
+      dotted: split === 1,
+    };
+  }
+
+  const denominator = split === 1 ? unit : split === 4 ? unit * 4 : unit * 2;
+
+  let groups: number[][];
+  if (split > 1) {
+    groups = Array.from({ length: beats }, (_, beat) =>
+      Array.from({ length: split }, (_, step) => beat * split + step),
+    );
+  } else if (denominator >= 8) {
+    let next = 0;
+    groups = beatGrouping(beats).map((size) =>
+      Array.from({ length: size }, () => next++),
+    );
+  } else {
+    groups = Array.from({ length: beats }, (_, beat) => [beat]);
+  }
+  return { denominator, groups, tuplet: split === 3 ? 3 : null, dotted: false };
+}
+
+/** The note values a tuplet can be written in, longest first. */
+const WRITTEN_VALUES = [2, 4, 8, 16, 32];
+
+/**
+ * The tuplet as a score writes it. Its notes take the value whose count, taken
+ * at face value, fills the span at least once and less than twice: 5 over a
+ * bar of 3/4 are five quarters (5 for 3), 7 over 3/4 seven eighths (7 for 6),
+ * 3 over one beat three eighths. Each group is one tuplet, beamed if its value
+ * takes a beam and bracketed if not, with its number over it.
+ */
+export function tupletNotation(rhythm: Rhythm, tuplet: Tuplet): Notation {
+  const span = (tuplet.spanBeats * rhythm.notesPerBeat) / rhythm.meter.unit;
+  const denominator =
+    WRITTEN_VALUES.find(
+      (value) =>
+        tuplet.notes / value >= span && tuplet.notes / value < span * 2,
+    ) ?? rhythm.meter.unit * 2;
+  const groupCount = beatsInBar(rhythm) / tuplet.spanBeats;
+  const groups = Array.from({ length: groupCount }, (_, group) =>
+    Array.from(
+      { length: tuplet.notes },
+      (_, note) => group * tuplet.notes + note,
+    ),
+  );
+  return { denominator, groups, tuplet: tuplet.notes, dotted: false };
+}
+
+/** Beams on a note of this value: none for a quarter, one for an eighth, … */
+export function beamCount(denominator: number): number {
+  return Math.max(0, Math.log2(denominator) - 2);
+}
+
+/**
  * The plural Norwegian name of each note value, by its denominator, straight
  * and as triplets.
  */
@@ -280,12 +409,23 @@ const NOTE_VALUE_NAMES: Record<number, { straight: string; triplet: string }> =
     32: { straight: "trettitodeler", triplet: "trettitodelstrioler" },
   };
 
+/** The plural name of a note value: `noteValueName(8)` is "åttendeler". */
+export function noteValueName(denominator: number): string {
+  return NOTE_VALUE_NAMES[denominator]?.straight ?? `1/${denominator}-noter`;
+}
+
 /**
  * What the metronome's clicks are, written as notes: in 4/4, two per beat are
- * åttendeler and three are åttendelstrioler; in 6/8 the same counts are
- * sekstendeler and sekstendelstrioler. A musician reads note values, not counts.
+ * åttendeler and three are åttendelstrioler; in 6/8 the beat alone is
+ * punkterte fjerdedeler, three to it åttendeler, six sekstendeler. A musician
+ * reads note values, not counts.
  */
-export function subdivisionName(unit: number, subdivision: number): string {
+export function subdivisionName(rhythm: Rhythm, subdivision: number): string {
+  const { unit } = rhythm.meter;
+  if (rhythm.notesPerBeat === 3) {
+    if (subdivision === 1) return `punkterte ${noteValueName(unit / 2)}`;
+    return noteValueName(subdivision === 3 ? unit : unit * 2);
+  }
   // Three to a beat is a triplet on the value two to a beat would be.
   const denominator = unit * (subdivision === 3 ? 2 : subdivision);
   const names = NOTE_VALUE_NAMES[denominator];
@@ -319,6 +459,7 @@ export function tempoFromTaps(taps: readonly number[]): number | null {
 /** The settings a tool starts from when its link names none. */
 export const DEFAULT_METRONOME: Rhythm = {
   meter: { beats: 4, unit: 4 },
+  notesPerBeat: 1,
   tempo: 100,
   subdivision: 1,
   tuplet: null,
@@ -326,6 +467,7 @@ export const DEFAULT_METRONOME: Rhythm = {
 
 export const DEFAULT_TUPLET_TRAINER: Rhythm = {
   meter: { beats: 3, unit: 4 },
+  notesPerBeat: 1,
   tempo: 80,
   subdivision: 1,
   tuplet: { notes: 5, spanBeats: 3 },
@@ -354,37 +496,45 @@ function parseInteger(
 export function readRhythmParams(
   params: URLSearchParams,
   defaults: Rhythm,
+  meters: readonly Meter[] = METERS,
 ): Rhythm {
   const meterParam = params.get("meter");
   const meter =
-    METERS.find((candidate) => meterLabel(candidate) === meterParam) ??
+    meters.find((candidate) => meterLabel(candidate) === meterParam) ??
     defaults.meter;
+  const notesPerBeat = notesPerBeatFor(meter);
+  const beats = meter.beats / notesPerBeat;
   const tempo =
     parseInteger(params.get("bpm"), MIN_TEMPO, MAX_TEMPO) ?? defaults.tempo;
   // The subdivision is the metronome's alone: the trainer's pulse is the beats
   // and nothing between them, or the tuplet would have to be heard through it.
-  const subdivision = defaults.tuplet
-    ? defaults.subdivision
-    : (parseInteger(params.get("sub"), 1, MAX_SUBDIVISION) ??
-      defaults.subdivision);
+  // It has to be one this meter's beat can take — 6/8 has no two to a beat.
+  const requestedSubdivision = defaults.tuplet
+    ? null
+    : parseInteger(params.get("sub"), 1, MAX_SUBDIVISION);
+  const choices = subdivisionChoices({ ...defaults, meter, notesPerBeat });
+  const subdivision =
+    requestedSubdivision !== null && choices.includes(requestedSubdivision)
+      ? requestedSubdivision
+      : 1;
 
   let tuplet: Tuplet | null = null;
   if (defaults.tuplet) {
     const notes =
       parseInteger(params.get("tuplet"), MIN_TUPLET_NOTES, MAX_TUPLET_NOTES) ??
       defaults.tuplet.notes;
-    const spans = tupletSpans(meter);
-    const requestedSpan = parseInteger(params.get("span"), 1, meter.beats);
+    const spans = tupletSpans(beats);
+    const requestedSpan = parseInteger(params.get("span"), 1, beats);
     // A span that doesn't divide this meter — or a link that names no span —
     // takes the whole bar, which is what a tuplet over the bar means.
     const spanBeats =
       requestedSpan !== null && spans.includes(requestedSpan)
         ? requestedSpan
-        : meter.beats;
+        : beats;
     tuplet = { notes, spanBeats };
   }
 
-  return { meter, tempo, subdivision, tuplet };
+  return { meter, notesPerBeat, tempo, subdivision, tuplet };
 }
 
 /**
@@ -467,16 +617,20 @@ export function readMutedClicks(
 }
 
 /**
- * A meter change that keeps the tuplet playable: a span the new bar can't divide
- * becomes the whole bar.
+ * A meter change that keeps the rhythm playable: beaten as the new meter is
+ * beaten, a subdivision its beat can't take falls back to the beats alone,
+ * and a tuplet span the new bar can't divide becomes the whole bar. The tempo
+ * stays the number it was — now counting the new meter's beat, as on any
+ * metronome.
  */
 export function withMeter(rhythm: Rhythm, meter: Meter): Rhythm {
-  if (!rhythm.tuplet || tupletSpans(meter).includes(rhythm.tuplet.spanBeats)) {
-    return { ...rhythm, meter };
+  const notesPerBeat = notesPerBeatFor(meter);
+  const beats = meter.beats / notesPerBeat;
+  const next: Rhythm = { ...rhythm, meter, notesPerBeat };
+  if (!subdivisionChoices(next).includes(next.subdivision))
+    next.subdivision = 1;
+  if (next.tuplet && !tupletSpans(beats).includes(next.tuplet.spanBeats)) {
+    next.tuplet = { ...next.tuplet, spanBeats: beats };
   }
-  return {
-    ...rhythm,
-    meter,
-    tuplet: { ...rhythm.tuplet, spanBeats: meter.beats },
-  };
+  return next;
 }

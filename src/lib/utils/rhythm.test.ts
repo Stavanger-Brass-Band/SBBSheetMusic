@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addTap,
   barSeconds,
+  beatsInBar,
   clickKey,
   clicksInBar,
   currentClickIndex,
@@ -12,11 +13,15 @@ import {
   readRhythmParams,
   rhythmParams,
   hasSameClicks,
+  isCompound,
+  METRONOME_METERS,
+  subdivisionChoices,
   mutedClicksParam,
   readMutedClicks,
   subdivisionName,
-  subdivisionNoteKey,
-  subdivisionOffsets,
+  subdivisionNotation,
+  tupletNotation,
+  beamCount,
   tempoFromTaps,
   tupletName,
   tupletPhrase,
@@ -100,22 +105,6 @@ describe("clicksInBar", () => {
   });
 });
 
-describe("subdivisionOffsets", () => {
-  it("draws every note of the subdivided bar, the beats included", () => {
-    expect(
-      subdivisionOffsets(
-        rhythm({ meter: { beats: 2, unit: 4 }, subdivision: 2 }),
-      ),
-    ).toEqual([0, 0.25, 0.5, 0.75]);
-  });
-
-  it("is the beats alone when the bar isn't subdivided", () => {
-    expect(subdivisionOffsets(rhythm({ meter: fourFour }))).toEqual([
-      0, 0.25, 0.5, 0.75,
-    ]);
-  });
-});
-
 describe("click indexes", () => {
   it("numbers each layer's clicks from 0, in the order they sound", () => {
     const clicks = clicksInBar(
@@ -134,30 +123,116 @@ describe("click indexes", () => {
   });
 });
 
-describe("subdivisionNoteKey", () => {
-  it("gives a note on the beat to the beat's own click", () => {
-    expect(subdivisionNoteKey(0, 2)).toBe(clickKey("pulse", 0));
-    expect(subdivisionNoteKey(4, 2)).toBe(clickKey("pulse", 2));
-  });
-
-  it("numbers the notes between the beats as the subdivision clicks", () => {
-    // Åttendelstrioler: two clicks between each pair of beats.
-    expect(subdivisionNoteKey(1, 3)).toBe(clickKey("subdivision", 0));
-    expect(subdivisionNoteKey(2, 3)).toBe(clickKey("subdivision", 1));
-    expect(subdivisionNoteKey(4, 3)).toBe(clickKey("subdivision", 2));
-  });
-
-  it("matches the clicks the bar is built from", () => {
-    const sixEight: Rhythm = rhythm({
-      meter: { beats: 6, unit: 8 },
-      subdivision: 4,
+describe("subdivisionNotation", () => {
+  it("writes 4/4 in eighths as pairs beamed by beat", () => {
+    expect(
+      subdivisionNotation(rhythm({ meter: fourFour, subdivision: 2 })),
+    ).toEqual({
+      denominator: 8,
+      tuplet: null,
+      dotted: false,
+      groups: [
+        [0, 1],
+        [2, 3],
+        [4, 5],
+        [6, 7],
+      ],
     });
-    const keys = new Set(
-      clicksInBar(sixEight).map((click) => clickKey(click.layer, click.index)),
+  });
+
+  it("writes eighth triplets in threes, marked as triplets", () => {
+    const notation = subdivisionNotation(
+      rhythm({ meter: threeFour, subdivision: 3 }),
     );
-    for (let note = 0; note < 24; note++) {
-      expect(keys.has(subdivisionNoteKey(note, 4))).toBe(true);
-    }
+
+    expect(notation.denominator).toBe(8);
+    expect(notation.tuplet).toBe(3);
+    expect(notation.groups).toEqual([
+      [0, 1, 2],
+      [3, 4, 5],
+      [6, 7, 8],
+    ]);
+  });
+
+  it("writes four to a quarter as sixteenths", () => {
+    expect(
+      subdivisionNotation(rhythm({ meter: fourFour, subdivision: 4 }))
+        .denominator,
+    ).toBe(16);
+  });
+
+  it("leaves unsplit quarters standing alone", () => {
+    expect(subdivisionNotation(rhythm({ meter: threeFour })).groups).toEqual([
+      [0],
+      [1],
+      [2],
+    ]);
+  });
+
+  it("beams bars of eighths the way they are written", () => {
+    const groupsOf = (beats: number) =>
+      subdivisionNotation(rhythm({ meter: { beats, unit: 8 } })).groups.map(
+        (group) => group.length,
+      );
+
+    expect(groupsOf(6)).toEqual([3, 3]);
+    expect(groupsOf(3)).toEqual([3]);
+    expect(groupsOf(5)).toEqual([2, 3]);
+    expect(groupsOf(7)).toEqual([2, 2, 3]);
+  });
+
+  it("writes a single eighth as one note, not none", () => {
+    expect(
+      subdivisionNotation(rhythm({ meter: { beats: 1, unit: 8 } })).groups,
+    ).toEqual([[0]]);
+  });
+});
+
+describe("tupletNotation", () => {
+  it("writes 5 over a bar of 3/4 as five quarters, bracketed 5", () => {
+    const kvintol = { notes: 5, spanBeats: 3 };
+    const notation = tupletNotation(
+      rhythm({ meter: threeFour, tuplet: kvintol }),
+      kvintol,
+    );
+
+    expect(notation).toEqual({
+      denominator: 4,
+      groups: [[0, 1, 2, 3, 4]],
+      tuplet: 5,
+      dotted: false,
+    });
+  });
+
+  it("writes 7 over a bar of 3/4 as seven eighths", () => {
+    const septol = { notes: 7, spanBeats: 3 };
+
+    expect(
+      tupletNotation(rhythm({ meter: threeFour, tuplet: septol }), septol)
+        .denominator,
+    ).toBe(8);
+  });
+
+  it("writes a triplet over each beat as eighths, one group a beat", () => {
+    const triol = { notes: 3, spanBeats: 1 };
+    const notation = tupletNotation(
+      rhythm({ meter: fourFour, tuplet: triol }),
+      triol,
+    );
+
+    expect(notation.denominator).toBe(8);
+    expect(notation.groups).toHaveLength(4);
+    expect(notation.groups[1]).toEqual([3, 4, 5]);
+  });
+});
+
+describe("beamCount", () => {
+  it("gives eighths one beam and sixteenths two", () => {
+    expect(beamCount(2)).toBe(0);
+    expect(beamCount(4)).toBe(0);
+    expect(beamCount(8)).toBe(1);
+    expect(beamCount(16)).toBe(2);
+    expect(beamCount(32)).toBe(3);
   });
 });
 
@@ -183,9 +258,9 @@ describe("barSeconds", () => {
 
 describe("tupletSpans", () => {
   it("offers only spans that divide the bar", () => {
-    expect(tupletSpans(threeFour)).toEqual([1, 3]);
-    expect(tupletSpans(fourFour)).toEqual([1, 2, 4]);
-    expect(tupletSpans({ beats: 7, unit: 8 })).toEqual([1, 7]);
+    expect(tupletSpans(3)).toEqual([1, 3]);
+    expect(tupletSpans(4)).toEqual([1, 2, 4]);
+    expect(tupletSpans(7)).toEqual([1, 7]);
   });
 });
 
@@ -215,17 +290,109 @@ describe("tupletPhrase", () => {
 });
 
 describe("subdivisionName", () => {
+  const inMeter = (beats: number, unit: number) =>
+    readRhythmParams(
+      new URLSearchParams(`meter=${beats}/${unit}`),
+      DEFAULT_METRONOME,
+    );
+
   it("names a quarter-note beat's subdivisions as notes", () => {
-    expect(subdivisionName(4, 1)).toBe("fjerdedeler");
-    expect(subdivisionName(4, 2)).toBe("åttendeler");
-    expect(subdivisionName(4, 3)).toBe("åttendelstrioler");
-    expect(subdivisionName(4, 4)).toBe("sekstendeler");
+    const fourFourBar = inMeter(4, 4);
+    expect(subdivisionName(fourFourBar, 1)).toBe("fjerdedeler");
+    expect(subdivisionName(fourFourBar, 2)).toBe("åttendeler");
+    expect(subdivisionName(fourFourBar, 3)).toBe("åttendelstrioler");
+    expect(subdivisionName(fourFourBar, 4)).toBe("sekstendeler");
   });
 
-  it("follows the beat's note value in other meters", () => {
-    expect(subdivisionName(8, 2)).toBe("sekstendeler");
-    expect(subdivisionName(8, 4)).toBe("trettitodeler");
-    expect(subdivisionName(2, 3)).toBe("fjerdedelstrioler");
+  it("follows the beat's note value in other simple meters", () => {
+    expect(subdivisionName(inMeter(7, 8), 2)).toBe("sekstendeler");
+    expect(subdivisionName(inMeter(7, 8), 4)).toBe("trettitodeler");
+    expect(subdivisionName(inMeter(2, 2), 3)).toBe("fjerdedelstrioler");
+  });
+
+  it("names a compound beat as the dotted note it is", () => {
+    const sixEightBar = inMeter(6, 8);
+    expect(subdivisionName(sixEightBar, 1)).toBe("punkterte fjerdedeler");
+    expect(subdivisionName(sixEightBar, 3)).toBe("åttendeler");
+    expect(subdivisionName(sixEightBar, 6)).toBe("sekstendeler");
+  });
+});
+
+describe("the metronome's time signatures", () => {
+  it("offers the even ones, and turns an uneven link back to the default", () => {
+    const read = (meter: string) =>
+      readRhythmParams(
+        new URLSearchParams(`meter=${meter}`),
+        DEFAULT_METRONOME,
+        METRONOME_METERS,
+      ).meter;
+
+    expect(read("12/8")).toEqual({ beats: 12, unit: 8 });
+    expect(read("1/4")).toEqual({ beats: 1, unit: 4 });
+    expect(read("7/8")).toEqual(DEFAULT_METRONOME.meter);
+    expect(read("5/4")).toEqual(DEFAULT_METRONOME.meter);
+  });
+});
+
+describe("compound meters", () => {
+  const twelveEight = readRhythmParams(
+    new URLSearchParams("meter=12/8&bpm=100"),
+    DEFAULT_METRONOME,
+  );
+
+  it("beats 12/8 in four dotted quarters, the tempo counting them", () => {
+    expect(twelveEight.notesPerBeat).toBe(3);
+    expect(beatsInBar(twelveEight)).toBe(4);
+    expect(barSeconds(twelveEight)).toBeCloseTo(2.4);
+    expect(
+      clicksInBar(twelveEight).filter((click) => click.layer === "pulse"),
+    ).toHaveLength(4);
+  });
+
+  it("splits a dotted beat into its three eighths", () => {
+    const clicks = clicksInBar({ ...twelveEight, subdivision: 3 });
+
+    expect(clicks).toHaveLength(12);
+    expect(offsetsOf(clicks, "pulse")).toEqual([0, 0.25, 0.5, 0.75]);
+  });
+
+  it("knows which meters are compound", () => {
+    expect(isCompound({ beats: 6, unit: 8 })).toBe(true);
+    expect(isCompound({ beats: 9, unit: 8 })).toBe(true);
+    expect(isCompound({ beats: 3, unit: 8 })).toBe(false);
+    expect(isCompound({ beats: 7, unit: 8 })).toBe(false);
+    expect(isCompound({ beats: 3, unit: 4 })).toBe(false);
+  });
+
+  it("offers a dotted beat three or six, never two", () => {
+    expect(subdivisionChoices(twelveEight)).toEqual([1, 3, 6]);
+    expect(subdivisionChoices(DEFAULT_METRONOME)).toEqual([1, 2, 3, 4]);
+  });
+
+  it("drops a subdivision a link asks for that the beat can't take", () => {
+    const params = new URLSearchParams("meter=6/8&sub=2");
+
+    expect(readRhythmParams(params, DEFAULT_METRONOME).subdivision).toBe(1);
+  });
+
+  it("writes a compound beat as a dotted note, split as plain notes", () => {
+    expect(subdivisionNotation(twelveEight)).toMatchObject({
+      denominator: 4,
+      dotted: true,
+      tuplet: null,
+    });
+    expect(
+      subdivisionNotation({ ...twelveEight, subdivision: 3 }),
+    ).toMatchObject({ denominator: 8, dotted: false, tuplet: null });
+  });
+
+  it("re-beats a rhythm when the meter changes", () => {
+    const eighths = { ...DEFAULT_METRONOME, subdivision: 2 };
+    const changed = withMeter(eighths, { beats: 12, unit: 8 });
+
+    expect(changed.notesPerBeat).toBe(3);
+    expect(changed.subdivision).toBe(1);
+    expect(withMeter(changed, fourFour).notesPerBeat).toBe(1);
   });
 });
 
@@ -280,6 +447,7 @@ describe("practice links", () => {
 
     expect(readRhythmParams(params, DEFAULT_TUPLET_TRAINER)).toEqual({
       meter: threeFour,
+      notesPerBeat: 1,
       tempo: 104,
       subdivision: 1,
       tuplet: { notes: 5, spanBeats: 3 },
@@ -289,6 +457,7 @@ describe("practice links", () => {
   it("round-trips through the URL", () => {
     const original: Rhythm = {
       meter: { beats: 7, unit: 8 },
+      notesPerBeat: 1,
       tempo: 152,
       subdivision: 1,
       tuplet: { notes: 3, spanBeats: 7 },

@@ -80,6 +80,8 @@ interface BookedBar {
   startTime: number;
   seconds: number;
   isCountIn: boolean;
+  /** Which bar of the sequence this is; the count-in plays bar 0's meter. */
+  sequenceIndex: number;
   clicks: Click[];
 }
 
@@ -90,6 +92,8 @@ export interface PlayPosition {
   /** How far through the bar, 0 to 1. */
   fraction: number;
   isCountIn: boolean;
+  /** Which bar of the sequence is sounding — always 0 for a single rhythm. */
+  sequenceIndex: number;
 }
 
 export class ClickPlayer {
@@ -118,12 +122,26 @@ export class ClickPlayer {
   /** Play one bar of the beats alone before the tuplet comes in. */
   countIn = $state(false);
   /**
+   * Go round again after the sequence's last bar. Off, playback ends with it —
+   * for running a passage once, as it will be played.
+   */
+  loop = $state(true);
+  /** Click only beat 1 of every bar: for a passage too fast to click every
+      note of. The count-in still gives every beat. */
+  downbeatsOnly = $state(false);
+  /**
    * Where playback is, as the listener hears it — followed once a frame while
    * playing, so the screen can draw it. `null` when stopped.
    */
   position = $state<PlayPosition | null>(null);
 
-  #rhythm: Rhythm;
+  /**
+   * The bars to play, in order. The single-rhythm tools play a sequence of
+   * one, which repeats; the Taktskifter tool plays a passage of many.
+   */
+  #sequence: Rhythm[];
+  /** When the last bar ends, once a sequence that doesn't loop has run out. */
+  #endTime: number | null = null;
   #context: AudioContext | null = null;
   /**
    * Everything a run plays goes through this, so `stop()` can cut off the clicks
@@ -142,7 +160,7 @@ export class ClickPlayer {
   #frame: number | null = null;
 
   constructor(rhythm: Rhythm) {
-    this.#rhythm = rhythm;
+    this.#sequence = [rhythm];
   }
 
   /**
@@ -151,10 +169,23 @@ export class ClickPlayer {
    * a tempo slider being dragged back to beat 1 on every step of the drag.
    */
   setRhythm(rhythm: Rhythm): void {
+    this.setSequence([rhythm]);
+  }
+
+  /**
+   * The bars to play in turn, each its own rhythm. Changed while playing, it
+   * takes effect at once like `setRhythm`, from the bar and the point in it
+   * playback has reached. An empty sequence plays nothing; don't start one.
+   */
+  setSequence(sequence: Rhythm[]): void {
     // A mute names a place in the bar; once the places move it would silence
     // some other note, so it goes. A tempo change moves nothing and keeps them.
-    if (!hasSameClicks(this.#rhythm, rhythm)) this.mutedClicks.clear();
-    this.#rhythm = rhythm;
+    const keepsMutes =
+      sequence.length === 1 &&
+      this.#sequence.length === 1 &&
+      hasSameClicks(this.#sequence[0], sequence[0]);
+    if (!keepsMutes) this.mutedClicks.clear();
+    this.#sequence = sequence;
     if (this.playing) this.#rebookFromNow();
   }
 
@@ -177,7 +208,7 @@ export class ClickPlayer {
    * when the browser won't make sound, and is stopped again by then.
    */
   async start(): Promise<void> {
-    if (this.playing) return;
+    if (this.playing || this.#sequence.length === 0) return;
 
     // iOS mutes web audio when the ring/silent switch is on, as if it were a
     // notification sound. Declaring the page a playback app makes it play
@@ -194,6 +225,7 @@ export class ClickPlayer {
     this.#output = context.createGain();
     this.#output.connect(context.destination);
     this.#bars = [];
+    this.#endTime = null;
     this.#bookBar(0, context.currentTime + START_DELAY_SECONDS);
     this.#timer = setInterval(() => this.#schedule(), TICK_MS);
     this.#frame = requestAnimationFrame(this.#follow);
@@ -223,6 +255,7 @@ export class ClickPlayer {
     this.#output = null;
     this.#bookedSounds = [];
     this.#bars = [];
+    this.#endTime = null;
     this.playing = false;
     document.removeEventListener("visibilitychange", this.#onVisibilityChange);
     void this.#wakeLock?.release();
@@ -236,6 +269,15 @@ export class ClickPlayer {
   }
 
   #follow = () => {
+    // A sequence that doesn't loop stops itself once its last bar has sounded.
+    if (
+      this.#endTime !== null &&
+      this.#context &&
+      this.#context.currentTime >= this.#endTime
+    ) {
+      this.stop();
+      return;
+    }
     this.position = this.#heardPosition();
     this.#frame = requestAnimationFrame(this.#follow);
   };
@@ -258,20 +300,40 @@ export class ClickPlayer {
           barIndex: bar.index,
           fraction: Math.min(1, (now - bar.startTime) / bar.seconds),
           isCountIn: bar.isCountIn,
+          sequenceIndex: bar.sequenceIndex,
         };
       }
     }
     return null;
   }
 
-  #bookBar(index: number, startTime: number): void {
+  /**
+   * Which bar of the sequence the `index`th bar played is, or `null` once a
+   * sequence that doesn't loop has run out. A count-in comes first and plays
+   * the opening bar's meter, so the sequence proper starts one bar later.
+   */
+  #sequenceIndexFor(index: number): number | null {
+    const length = this.#sequence.length;
+    if (length === 0) return null;
+    const played = this.countIn ? index - 1 : index;
+    if (played < 0) return 0;
+    if (!this.loop && played >= length) return null;
+    return played % length;
+  }
+
+  /** Books the `index`th bar from `startTime`; `false` when there is none. */
+  #bookBar(index: number, startTime: number): boolean {
+    const sequenceIndex = this.#sequenceIndexFor(index);
+    if (sequenceIndex === null) return false;
+    const rhythm = this.#sequence[sequenceIndex];
     const isCountIn = this.countIn && index === 0;
-    const clicks = clicksInBar(this.#rhythm);
+    const clicks = clicksInBar(rhythm);
     this.#bars.push({
       index,
       startTime,
-      seconds: barSeconds(this.#rhythm),
+      seconds: barSeconds(rhythm),
       isCountIn,
+      sequenceIndex,
       clicks: isCountIn
         ? clicks.filter((click) => click.layer === "pulse")
         : clicks,
@@ -279,6 +341,7 @@ export class ClickPlayer {
     // Only the bar being heard and the one booked after it are ever looked up.
     if (this.#bars.length > 3) this.#bars.shift();
     this.#nextClick = 0;
+    return true;
   }
 
   /**
@@ -303,12 +366,19 @@ export class ClickPlayer {
     }
     this.#bookedSounds = this.#bookedSounds.filter((sound) => sound.time < now);
 
+    const sequenceIndex = this.#sequenceIndexFor(bar.index);
+    // The sequence was cut short of the bar being played: nothing left to play.
+    if (sequenceIndex === null) {
+      this.stop();
+      return;
+    }
     const elapsed = Math.max(0, now - bar.startTime);
     const fraction = Math.min(1, elapsed / bar.seconds);
-    const seconds = barSeconds(this.#rhythm);
+    const seconds = barSeconds(this.#sequence[sequenceIndex]);
     const startTime = elapsed > 0 ? now - fraction * seconds : bar.startTime;
 
     this.#bars = this.#bars.filter((candidate) => candidate.index < bar.index);
+    this.#endTime = null;
     this.#bookBar(bar.index, startTime);
     const rebooked = this.#bars.at(-1)!;
     // Skip what has already sounded in this bar; the rest is booked afresh.
@@ -330,10 +400,13 @@ export class ClickPlayer {
     );
 
     const horizon = context.currentTime + LOOKAHEAD_SECONDS;
-    for (;;) {
+    while (this.#endTime === null) {
       const bar = this.#bars.at(-1)!;
       if (this.#nextClick >= bar.clicks.length) {
-        this.#bookBar(bar.index + 1, bar.startTime + bar.seconds);
+        const nextStart = bar.startTime + bar.seconds;
+        // Past the last bar of a sequence that doesn't loop: let what's booked
+        // play out, and stop when it has (`#follow`).
+        if (!this.#bookBar(bar.index + 1, nextStart)) this.#endTime = nextStart;
         continue;
       }
       const click = bar.clicks[this.#nextClick];
@@ -341,9 +414,11 @@ export class ClickPlayer {
       if (time > horizon) break;
       // The count-in is there to give the pulse, so it sounds in full even
       // when the pulse, or some of its beats, are muted for the bars after it.
+      const isOffTheDownbeat = !(click.layer === "pulse" && click.index === 0);
       const isMuted =
         this.muted[click.layer] ||
-        this.mutedClicks.has(clickKey(click.layer, click.index));
+        this.mutedClicks.has(clickKey(click.layer, click.index)) ||
+        (this.downbeatsOnly && isOffTheDownbeat);
       if (bar.isCountIn || !isMuted) {
         this.#sound(context, output, click, time);
       }

@@ -1,22 +1,27 @@
 <script lang="ts">
   import InlineSelect from "./InlineSelect.svelte";
   import {
-    METERS,
     meterLabel,
     withMeter,
+    type Meter,
     type Rhythm,
   } from "$lib/utils/rhythm";
 
-  /** The time signature, in the beat lane's margin. */
-  let { rhythm = $bindable() }: { rhythm: Rhythm } = $props();
+  /** The time signature, in the beat lane's margin, from the tool's own list. */
+  let {
+    rhythm = $bindable(),
+    meters,
+  }: { rhythm: Rhythm; meters: readonly Meter[] } = $props();
 
-  const meterItems = METERS.map((meter) => ({
-    value: meterLabel(meter),
-    name: meterLabel(meter),
-  }));
+  let meterItems = $derived(
+    meters.map((meter) => ({
+      value: meterLabel(meter),
+      name: meterLabel(meter),
+    })),
+  );
 
   function selectMeter(label: string) {
-    const meter = METERS.find((candidate) => meterLabel(candidate) === label);
+    const meter = meters.find((candidate) => meterLabel(candidate) === label);
     if (meter) rhythm = withMeter(rhythm, meter);
   }
 </script>

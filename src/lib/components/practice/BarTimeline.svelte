@@ -1,16 +1,16 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { prefersReducedMotion } from "svelte/motion";
   import { Volume2, VolumeX } from "@lucide/svelte";
   import { Button } from "$lib/components/ui";
   import type { PlayPosition } from "$lib/audio/clickPlayer.svelte";
+  import NotationTrack, { type TimelineMark } from "./NotationTrack.svelte";
   import {
     clickKey,
     clicksInBar,
     currentClickIndex,
-    subdivisionNoteKey,
-    subdivisionOffsets,
     tupletName,
+    subdivisionNotation,
+    tupletNotation,
     type ClickKey,
     type ClickLayer,
     type Rhythm,
@@ -48,7 +48,6 @@
     phrase = [],
     pulseControls,
     tupletControls,
-    subdivisionControls,
   }: {
     rhythm: Rhythm;
     position: PlayPosition | null;
@@ -60,45 +59,58 @@
     phrase?: readonly string[];
     pulseControls?: Snippet;
     tupletControls?: Snippet;
-    subdivisionControls?: Snippet;
   } = $props();
 
-  /** One tappable beat or note, as the lanes draw it. */
-  interface Mark {
-    key: ClickKey;
-    offset: number;
-    /** Its place in the lane, from 1: the beat's number, the note's count. */
-    number: number;
-    /** What the switch says it acts on: "slag 2", "note 3". */
-    name: string;
-    accent: boolean;
-    lit: boolean;
-    /** Left out of every bar. */
-    off: boolean;
-  }
+  type Mark = TimelineMark;
 
   let clicks = $derived(clicksInBar(rhythm));
   let fraction = $derived(position?.fraction ?? -1);
   let isCountIn = $derived(position?.isCountIn ?? false);
 
-  let pulseMarks = $derived.by((): Mark[] => {
-    const current = currentClickIndex(clicks, "pulse", fraction);
-    return clicks
-      .filter((click) => click.layer === "pulse")
+  /**
+   * The click sounding now in the beat lane — a beat, or a subdivision between
+   * beats — as its key: the last one played at or before the position. Muted
+   * clicks are passed over, since they don't sound; the count-in plays the
+   * beats alone.
+   */
+  let soundingBeatKey = $derived.by((): ClickKey | null => {
+    let sounding: ClickKey | null = null;
+    for (const click of clicks) {
+      if (click.offset > fraction) break;
+      if (click.layer === "tuplet") continue;
+      if (isCountIn && click.layer !== "pulse") continue;
+      const key = clickKey(click.layer, click.index);
+      if (!isCountIn && mutedClicks.has(key)) continue;
+      sounding = key;
+    }
+    return sounding;
+  });
+
+  /**
+   * The beat lane: the beats, and in the metronome the subdivisions between
+   * them as shorter lines — the pattern of the bar in one row, each line a
+   * click that can be left out.
+   */
+  let pulseMarks = $derived.by((): Mark[] =>
+    clicks
+      .filter((click) => click.layer !== "tuplet")
       .map((click) => {
-        const key = clickKey("pulse", click.index);
-        const off = mutedClicks.has(key) && !isCountIn;
+        const key = clickKey(click.layer, click.index);
+        const isBeat = click.layer === "pulse";
+        const off = mutedClicks.has(key) && !(isBeat && isCountIn);
         return {
           key,
           offset: click.offset,
           number: click.index + 1,
-          name: `slag ${click.index + 1}`,
+          name: isBeat
+            ? `slag ${click.index + 1}`
+            : `underdeling ${click.index + 1}`,
           accent: click.accent,
-          lit: click.index === current && !off,
+          lit: key === soundingBeatKey,
           off,
         };
-      });
-  });
+      }),
+  );
 
   let tupletMarks = $derived.by((): Mark[] => {
     const current = isCountIn
@@ -121,37 +133,35 @@
       });
   });
 
-  let subdivisionMarks = $derived.by((): Mark[] => {
-    const offsets = subdivisionOffsets(rhythm);
-    const current =
-      fraction < 0
-        ? -1
-        : Math.min(offsets.length - 1, Math.floor(fraction * offsets.length));
-    return offsets.map((offset, index) => {
-      const key = subdivisionNoteKey(index, rhythm.subdivision);
-      const off = mutedClicks.has(key);
-      return {
-        key,
-        offset,
-        number: index + 1,
-        name: `note ${index + 1}`,
-        accent: false,
-        lit: index === current && !off,
-        off,
-      };
-    });
-  });
+  /** How the tuplet lane is written. */
+  /** The metronome's bar as it is written, in its subdivision. */
+  let barWriting = $derived(subdivisionNotation(rhythm));
+  /** The trainer's top staff: the beats alone, as quarters (dotted in 6/8). */
+  let beatWriting = $derived(
+    subdivisionNotation({ ...rhythm, subdivision: 1 }),
+  );
+  let tupletWriting = $derived(
+    rhythm.tuplet ? tupletNotation(rhythm, rhythm.tuplet) : null,
+  );
+  let playheadFraction = $derived(position ? position.fraction : null);
 
   /** A mark's position, as a percentage of the bar. */
   const at = (offset: number) => `${offset * 100}%`;
 </script>
 
-{#snippet margin(label: string, controls?: Snippet)}
+<!--
+  The tool's one row of controls over its lanes: the time signature on the
+  left, what the lanes below are filled with on the right — the metronome's
+  subdivision, the trainer's tuplet. No labels: the selects say what they set.
+-->
+{#snippet controlsRow(start?: Snippet, end?: Snippet)}
   <div class="lane__margin">
-    <span class="lane__label sbb-overline">{label}</span>
-    {#if controls}
-      <div class="lane__controls">{@render controls()}</div>
-    {/if}
+    <div class="lane__controls">
+      {@render start?.()}
+      {#if end}
+        <div class="lane__controls-end">{@render end()}</div>
+      {/if}
+    </div>
   </div>
 {/snippet}
 
@@ -186,92 +196,51 @@
   {/if}
 {/snippet}
 
-<!--
-  A beat or note as a switch. The button is wider than the mark — a 3px beat
-  line is no target for a finger — but never wider than the gap to the next
-  mark, so neighbours in a busy lane don't cover each other.
--->
-{#snippet markButton(
-  mark: Mark,
-  count: number,
-  kind: "beat" | "note" | "small",
-)}
-  <button
-    type="button"
-    class="mark"
-    style:left={at(mark.offset)}
-    style:width={`min(40px, ${100 / count}%)`}
-    aria-label={mark.off ? `Slå på ${mark.name}` : `Demp ${mark.name}`}
-    title={mark.off ? `Slå på ${mark.name}` : `Demp ${mark.name}`}
-    onclick={() => onclicktoggle(mark.key)}
-  >
-    {#if kind === "beat"}
-      <span
-        class="beat"
-        class:beat--accent={mark.accent}
-        class:lit={mark.lit}
-        class:off={mark.off}
-      >
-        <b class="beat__number">{mark.number}</b>
-      </span>
-    {:else}
-      <span
-        class="note"
-        class:note--accent={mark.accent}
-        class:note--small={kind === "small"}
-        class:lit={mark.lit}
-        class:off={mark.off}
-      ></span>
-    {/if}
-  </button>
-{/snippet}
-
-<!-- One per track, so a narrow screen — where each lane's margin stacks above
-     its track — doesn't have a line cutting through the controls. -->
-{#snippet playhead()}
-  {#if position && !prefersReducedMotion.current}
-    <span class="playhead" style:left={at(position.fraction)}></span>
-  {/if}
-{/snippet}
-
 <div class="timeline">
-  <div class="lane" class:muted={muted.pulse && !isCountIn}>
-    {@render margin("Taktart", pulseControls)}
-    <div class="lane__body">
-      <div class="lane__track">
-        <span class="barline barline--start"></span>
-        <span class="barline barline--end"></span>
-        {#each pulseMarks as mark (mark.key)}
-          {@render markButton(mark, pulseMarks.length, "beat")}
-        {/each}
-        {@render playhead()}
-      </div>
-      {@render laneEnd({ layer: "pulse", name: "slagene" })}
-    </div>
-  </div>
-
   {#if rhythm.tuplet}
-    <div class="lane" class:muted={muted.tuplet || isCountIn}>
-      {@render margin("Oppdeling", tupletControls)}
-      <div class="lane__body">
-        <div class="lane__track">
-          <span class="barline barline--start"></span>
-          <span class="barline barline--end"></span>
-          {#each tupletMarks as mark (mark.key)}
-            {@render markButton(mark, tupletMarks.length, "note")}
-          {/each}
-          {@render playhead()}
+    <!-- The trainer: its controls in one row, then the bar as a two-voice
+         rhythm score — the beats on the top staff, the tuplet under them,
+         joined by a bracket as a score joins its staves — and the phrase to
+         say under it all. Each staff has its speaker at the right end. -->
+    <div class="lane lane--stacked lane--controls">
+      {@render controlsRow(pulseControls, tupletControls)}
+    </div>
+
+    <div class="system">
+      <div class="lane lane--stacked" class:muted={muted.pulse && !isCountIn}>
+        <div class="lane__body">
+          <NotationTrack
+            meter={rhythm.meter}
+            marks={pulseMarks}
+            notation={beatWriting}
+            {playheadFraction}
+            ontoggle={onclicktoggle}
+          />
+          {@render laneEnd({ layer: "pulse", name: "slagene" })}
         </div>
-        {@render laneEnd({
-          layer: "tuplet",
-          name: `${tupletName(rhythm.tuplet.notes)}en`,
-        })}
+      </div>
+
+      <div class="lane lane--stacked" class:muted={muted.tuplet || isCountIn}>
+        <div class="lane__body">
+          {#if tupletWriting}
+            <NotationTrack
+              meter={rhythm.meter}
+              marks={tupletMarks}
+              notation={tupletWriting}
+              {playheadFraction}
+              ontoggle={onclicktoggle}
+            />
+          {/if}
+          {@render laneEnd({
+            layer: "tuplet",
+            name: `${tupletName(rhythm.tuplet.notes)}en`,
+          })}
+        </div>
       </div>
     </div>
 
     {#if phrase.length}
-      <div class="lane lane--phrase">
-        {@render margin("Si det")}
+      <div class="lane lane--stacked lane--phrase">
         <div class="lane__body">
           <!-- A group shorter than the bar repeats, and its phrase with it. -->
           <div class="phrase" aria-hidden="true">
@@ -291,26 +260,31 @@
       </div>
     {/if}
   {:else}
-    <div class="lane">
-      {@render margin("Underdeling", subdivisionControls)}
+    <!-- The metronome's bar is all it shows, so it is written out as notes in
+         its subdivision and given the card's whole width under its controls.
+         No label: the time signature and the notes say what it is. -->
+    <div class="lane lane--stacked lane--metronome">
+      {@render controlsRow(pulseControls)}
       <div class="lane__body">
-        <div class="lane__track">
-          <span class="barline barline--start"></span>
-          <span class="barline barline--end"></span>
-          {#each subdivisionMarks as mark, index (index)}
-            {@render markButton(mark, subdivisionMarks.length, "small")}
-          {/each}
-          {@render playhead()}
-        </div>
-        {@render laneEnd()}
+        <NotationTrack
+          meter={rhythm.meter}
+          large
+          centered
+          marks={pulseMarks}
+          notation={barWriting}
+          {playheadFraction}
+          ontoggle={onclicktoggle}
+        />
       </div>
     </div>
   {/if}
 
-  <div class="lane lane--hint">
-    <div></div>
+  <div class="lane lane--hint lane--stacked">
+    <div class="lane__spacer"></div>
     <p class="hint">
-      Trykk på et slag eller en note for å dempe akkurat den.
+      {rhythm.tuplet
+        ? "Trykk på et slag eller en note for å dempe den."
+        : "Trykk på en note for å dempe den."}
       {#if mutedClicks.size}
         <button type="button" class="hint__reset" onclick={onunmuteall}>
           Slå på alle
@@ -323,10 +297,51 @@
 <style>
   /* The margin's width and gap come from the tool (`--margin-width`,
      `--margin-gap`), which lines the tempo slider up with the lanes too. */
+  /* `--staff-lead` is the room for a staff's time signature — just
+     enough for a two-digit one (12/8) and a little air: read by
+     `NotationTrack`, and by the lyrics, which line up with its notes. The
+     metronome's needs less, because its first note is centred in its slot
+     rather than standing on the bar's start. */
   .timeline {
+    --staff-lead: 26px;
+    --system-indent: 12px;
     display: flex;
     flex-direction: column;
     gap: 14px;
+  }
+  /* The trainer's two staves, joined at the left the way a score joins the
+     staves of one system: a bracket the full height of the staves, which for
+     a one-line staff is its time signature's — from the top of the first
+     one's digits to the bottom of the last one's. The geometry mirrors
+     `NotationTrack`'s small staff: 56px tall, its line 12.75px up (head
+     bottom + half a head), and 13px digits reaching 0.9175em either side of
+     it. */
+  .system {
+    --staff-height: 56px;
+    --staff-line-height: 12.75px;
+    --signature-reach: calc(13px * 0.9175);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    /* Room enough that a tuplet's bracket or number reads with the staff it
+       stands over, not as a line between the two. */
+    gap: 28px;
+    padding-left: var(--system-indent);
+  }
+  .system::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: calc(
+      var(--staff-height) - var(--staff-line-height) - var(--signature-reach)
+    );
+    bottom: calc(var(--staff-line-height) - var(--signature-reach));
+    width: 3px;
+    border-radius: 1.5px;
+    background: var(--gray-400);
+  }
+  .lane--metronome {
+    --staff-lead: 20px;
   }
   .lane {
     display: grid;
@@ -334,18 +349,47 @@
     column-gap: var(--margin-gap);
     align-items: end;
   }
+  /* One column even on a wide screen: controls, then what they set, with
+     room above the notes to let the bar stand on its own. `.lane` too, to
+     outrank the phone's lane gap. */
+  .lane.lane--stacked {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 28px;
+  }
+  /* The hint is a caption to the notes, so it sits close under them. Three
+     classes to outrank the phone's gap between lanes. */
+  .lane.lane--hint.lane--stacked {
+    margin-top: -4px;
+  }
+  .lane--hint.lane--stacked .hint {
+    justify-content: center;
+    text-align: center;
+  }
+  .lane--stacked > .lane__spacer {
+    display: none;
+  }
   .lane__margin {
     display: flex;
     flex-direction: column;
     gap: 6px;
   }
-  .lane__label {
-    color: var(--text-muted);
-  }
   .lane__controls {
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  /* Pushed to the row's far end, lined up with the lanes' right edge. */
+  .lane__controls-end {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-left: auto;
+  }
+  /* Room between the trainer's controls and the lanes they set. */
+  .lane.lane--controls {
+    margin-bottom: 10px;
   }
   /* The track and, at its right end, the lane's mute switch or a slot as
      wide as one. */
@@ -355,10 +399,15 @@
     gap: 14px;
     min-width: 0;
   }
-  .lane__track,
+  /* The lyrics start where the staff's notes do — after the bracket's indent
+     and the time signature — so each syllable sits under its note. */
+  .lane--phrase {
+    padding-left: var(--system-indent);
+  }
   .phrase {
     flex: 1;
     min-width: 0;
+    margin-left: var(--staff-lead);
   }
   .lane__body :global(.lane__mute),
   .lane__end-space {
@@ -372,17 +421,10 @@
     color: var(--text-muted);
   }
 
-  /* As tall as a margin's label and controls together, so a track's baseline
-     sits level with the bottom of the controls beside it. */
-  .lane__track {
-    position: relative;
-    height: 56px;
-    border-bottom: 1px solid var(--border-strong);
-    transition: opacity var(--dur-base);
-  }
   /* A muted lane fades its marks, not its margin: the controls stay usable. */
-  .lane.muted .lane__track {
+  .lane.muted :global(.notation) {
     opacity: 0.35;
+    transition: opacity var(--dur-base);
   }
 
   .lane--hint,
@@ -438,18 +480,8 @@
     .lane__controls {
       flex-wrap: wrap;
     }
-    /*
-     * One left edge for everything a phone shows: the labels and selects start
-     * on the content edge, and the bar steps in by exactly a circle's radius,
-     * so the first circle — and the syllable centred under it — start on that
-     * same edge rather than past it. On the right, the mute icon is pulled out
-     * by its button's padding so the icon itself ends on the content edge,
-     * like the Tapp button above it.
-     */
-    .lane__track,
-    .phrase {
-      margin-left: 11px;
-    }
+    /* The mute icon pulled out by its button's padding, so the icon itself
+       ends on the content edge, like the Tapp button above it. */
     .lane__body :global(.lane__mute),
     .lane__end-space {
       margin-right: -8px;
@@ -457,114 +489,6 @@
     .lane--hint > div:first-child {
       display: none;
     }
-  }
-
-  /* The switch around a mark: invisible, the full height of the track. Its
-     hover and focus show on the mark inside it (below). */
-  .mark {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    transform: translateX(-50%);
-    padding: 0;
-    border: 0;
-    background: none;
-    cursor: pointer;
-  }
-  .mark:focus-visible {
-    outline: none;
-  }
-
-  /* Centred in their switch, which is centred on the mark's offset. */
-  .beat,
-  .note {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    transition:
-      background var(--dur-fast),
-      border-color var(--dur-fast),
-      box-shadow var(--dur-fast),
-      opacity var(--dur-fast),
-      transform var(--dur-fast);
-  }
-
-  /* Hover and focus draw a halo that follows the mark's own shape — round
-     round a circle, a rounded line round a line — rather than a tile behind
-     it. */
-  .mark:hover .beat,
-  .mark:hover .note {
-    box-shadow: 0 0 0 5px var(--border-subtle);
-  }
-  .mark:focus-visible .beat,
-  .mark:focus-visible .note {
-    box-shadow: var(--ring-focus);
-  }
-
-  /* Beats are solid lines standing on the bar's line; beat 1 the tallest and
-     brightest. */
-  .beat {
-    bottom: 0;
-    width: 6px;
-    height: 32px;
-    border-radius: 3px;
-    background: var(--gray-500);
-  }
-  .beat--accent {
-    height: 46px;
-    background: var(--gray-300);
-  }
-  .beat__number {
-    position: absolute;
-    left: 11px;
-    top: -4px;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-muted);
-  }
-  .mark:hover .beat {
-    background: var(--gray-200);
-  }
-  .beat.lit {
-    background: var(--accent);
-  }
-  .beat.lit .beat__number {
-    color: var(--accent);
-  }
-  .beat.off {
-    opacity: 0.25;
-  }
-
-  /* Notes are circles: an empty outline in the bar, filled brass while they
-     sound, dashed and faded when they're left out. */
-  .note {
-    bottom: 9px;
-    width: 22px;
-    height: 22px;
-    border-radius: var(--radius-full);
-    border: 2.5px solid var(--gray-400);
-    background: var(--surface-card);
-  }
-  .note--accent {
-    border-color: var(--gray-200);
-  }
-  .note--small {
-    bottom: 12px;
-    width: 15px;
-    height: 15px;
-  }
-  .mark:hover .note {
-    border-color: var(--white);
-  }
-  .note.lit {
-    background: var(--accent);
-    border-color: var(--accent);
-    transform: translateX(-50%) scale(1.2);
-  }
-  .note.off {
-    border-style: dashed;
-    opacity: 0.4;
   }
 
   /* Lyrics under the notes: level with the phrase select beside them. */
@@ -589,34 +513,5 @@
   }
   .syllable.off {
     opacity: 0.3;
-  }
-
-  /* The bar's two ends, drawn alike in every lane so the bar reads as a closed
-     box. Each note sits exactly on its time, so beat 1 and the first note of
-     the tuplet sit on the opening barline, and the gap before the closing one
-     is the last note's length. */
-  .barline {
-    position: absolute;
-    bottom: 0;
-    width: 1px;
-    height: 38px;
-    background: var(--border-strong);
-  }
-  .barline--start {
-    left: 0;
-  }
-  .barline--end {
-    right: 0;
-  }
-
-  .playhead {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 2px;
-    transform: translateX(-50%);
-    background: var(--accent);
-    opacity: 0.55;
-    pointer-events: none;
   }
 </style>
