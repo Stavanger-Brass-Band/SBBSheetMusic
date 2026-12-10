@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.14.0](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.13.0...v2.14.0) (2026-12-10)
+
+
+### Features
+
+* **practice:** add Taktskifter and write the practice bars as notation ([#82](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/issues/82)) ([ca74aae](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/commit/ca74aaee1a599cb54ceb1545d72399a104de74cc))
+
 ## [2.13.0](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.12.1...v2.13.0) (2026-12-09)
 
 
