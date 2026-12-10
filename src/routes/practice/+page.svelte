@@ -1,28 +1,37 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import PracticeTool, {
-    PRACTICE_TOOLS,
-    practiceToolFrom,
-  } from "$lib/components/practice/PracticeTool.svelte";
+  import PracticeTool from "$lib/components/practice/PracticeTool.svelte";
+  import SequenceTool from "$lib/components/practice/SequenceTool.svelte";
 
   /**
-   * Øving — tools to practise with at home: a metronome, and a rhythm trainer
-   * that plays a tuplet against the beats so it can be heard before it is
-   * played.
+   * Øving — tools to practise with at home: a metronome; a rhythm trainer that
+   * plays a tuplet against the beats so it can be heard before it is played;
+   * and Taktskifter, a metronome that follows a passage of changing time
+   * signatures bar by bar.
    *
    * Open to every member and carries no guard: it reads nothing from the API,
    * so the root layout's auth gate is the only condition there is. The tool and
-   * its settings are all in the URL (see `PracticeTool`).
+   * its settings are all in the URL (see `PracticeCard`).
    */
+  type PracticeToolId = "metronome" | "tuplets" | "sequence";
+
+  const PRACTICE_TOOLS: { id: PracticeToolId; label: string }[] = [
+    { id: "metronome", label: "Metronom" },
+    { id: "tuplets", label: "Rytmetrener" },
+    { id: "sequence", label: "Taktskifter" },
+  ];
+
+  /** The tool a link names, the metronome when it names none it knows. */
+  function practiceToolFrom(value: string | null): PracticeToolId {
+    return PRACTICE_TOOLS.find((tool) => tool.id === value)?.id ?? "metronome";
+  }
+
   let tool = $derived(practiceToolFrom(page.url.searchParams.get("tool")));
 </script>
 
 <div class="intro">
   <h1 class="sbb-h1">Øving</h1>
-  <p>
-    Metronom, og en rytmetrener som spiller kvintoler, septoler og andre
-    oppdelinger mot slagene, så du hører hvordan de skal ligge.
-  </p>
+  <p>Verktøy for hjemmeøving.</p>
 </div>
 
 <nav class="tabs" aria-label="Verktøy">
@@ -39,7 +48,11 @@
 </nav>
 
 {#key tool}
-  <PracticeTool {tool} />
+  {#if tool === "sequence"}
+    <SequenceTool />
+  {:else}
+    <PracticeTool {tool} />
+  {/if}
 {/key}
 
 <style>

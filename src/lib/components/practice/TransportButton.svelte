@@ -9,9 +9,18 @@
    */
   let {
     playing,
+    disabled = false,
+    size = "lg",
+    listensForSpace = true,
     ontoggle,
   }: {
     playing: boolean;
+    /** Nothing to play yet — an empty sequence. */
+    disabled?: boolean;
+    size?: "md" | "lg";
+    /** Off for a second copy of the button — the phone's playback bar — so
+        one press of space doesn't start and stop at once. */
+    listensForSpace?: boolean;
     ontoggle: () => void;
   } = $props();
 
@@ -21,7 +30,9 @@
    * anywhere else is taken.
    */
   function onKeydown(event: KeyboardEvent) {
-    if (event.key !== " " || event.repeat) return;
+    if (!listensForSpace || event.key !== " " || event.repeat || disabled) {
+      return;
+    }
     const target = event.target;
     if (
       target instanceof HTMLElement &&
@@ -41,9 +52,10 @@
      pointer to hover with. -->
 <Button
   variant={playing ? "secondary" : "primary"}
-  size="lg"
+  {size}
   class="transport"
   aria-keyshortcuts="Space"
+  {disabled}
   title={playing ? "Stopp (mellomrom)" : "Start (mellomrom)"}
   onclick={ontoggle}
 >

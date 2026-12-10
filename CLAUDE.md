@@ -255,7 +255,67 @@ accent (`#EA5B0C`).
 - `/roster?member=<id>` opens one member's dialog and then **clears the param**
   (`replaceListUrl`) — it is an instruction, not state, or closing the dialog
   would reopen it. Quick jump's Korpset rows are what link there.
-- **Øving (`/practice`)** — a metronome and a rhythm trainer that plays a tuplet
+- **Øving (`/practice`)** — three tools in one shell (`PracticeCard`, which
+  owns the card grid, Start, "Kopier lenke", the notices and the URL sync).
+  **Taktskifter** (`?tool=sequence`) is a metronome for a passage of changing
+  time signatures: a list of bars (`src/lib/utils/meterSequence.ts`), one tempo
+  in quarter notes (`bpm`), each bar clicking in its own note value;
+  the player plays it via `setSequence`, with `loop` and `downbeatsOnly`. Bars
+  in a link fold runs: `bars=3/8*3,3/16,2/8`. A time signature can be beaten in
+  another note value that divides it evenly — `beat=3/4:8` clicks every 3/4 in
+  six eighths, like the 4/8s around it — set per time signature, not per bar.
+  Passages can be saved by name in `localStorage` only (no API yet):
+  `stores/savedSequences.svelte.ts`, rules in `utils/savedSequences.ts`. A
+  saved passage is stored as its link's query string, so anything the link
+  carries is saved, and saving under an existing name replaces that passage.
+  Bars are moved by dragging (pointer events; on touch a long press first, then
+  `touchmove` is prevented so the page doesn't scroll — a quick swipe still
+  scrolls), by Alt + ←/→, or ◀ ▶ in the edit row; drop placement in a wrapping
+  grid is `dropSpot` in `utils/reorder.ts`. UI says "parti", not "rekke".
+  Bars are added and edited in one `SequencePanel` (state:
+  `SequencePanelState` in `SequenceTool`): the "+" tile after the last bar
+  opens the time signatures, which stay open as each tap adds a bar (with no
+  bars yet, that tile is the empty state, a full row wide and labelled);
+  tapping a bar opens `BarEditor`. Its switches (Inntelling, Gjenta, Bare
+  første slag i takten) are a labelled row of their own, "Avspilling", one
+  per line. On phones the panel is a sheet fixed to the bottom of
+  the screen so nothing moves under the thumb; on desktop it opens under its
+  tile (`data-panel-anchor`). Bars count from 1 — there is no first-bar
+  setting.
+  Every tool's card is what is practised on top and how it is played at the
+  bottom: `PracticeCard`'s playback bar (tempo number, −, slider, +, Tapp,
+  Start — the only Start and the only tempo control), pinned to the bottom of
+  the screen with `position: sticky` while the card is in view. Wide, it is
+  one row on the card's grid (number in the margin, Start in the corner); on
+  phones (≤700px) two rows, the number and −/+ over Start and Tapp. A tool
+  passes `tempoUnit` for the label under the number.
+  Notes are drawn by `NotationTrack` from a `Notation` (`rhythm.ts`: note
+  value, beam groups, tuplet number, dotted), on a one-line rhythm staff
+  (percussion style: a line, the time signature, an end barline as tall as
+  the signature's digits; no clef, whose room sixteenths on a phone need)
+  — not a five-line
+  staff, where pitch would mean nothing. The notes start `--staff-lead` in,
+  just room for a 12/8, which the trainer's lyrics share so each syllable
+  sits under its note. A crowded bar's heads shrink to fit (60% of a
+  note's slot — `.notation` is a size container). A staff's height never
+  depends on its notes: a
+  tuplet's number stands above the box, so picking triplets moves nothing. The trainer is one system of two staves —
+  beats written as quarters (`subdivisionNotation` at subdivision 1) over
+  the tuplet (`tupletNotation`) — joined by a bracket from the top of the
+  first time signature to the bottom of the last (its geometry mirrors `NotationTrack`'s small
+  staff, so change both together). The metronome's bar is all it shows, so it is written out large
+  (`subdivisionNotation`) and centred, each note in its slot — no beat
+  numbers over it (the beams group the beats; numbers there clash with a
+  triplet's "3") (all its notes are equal); no playhead there, the lit note
+  is the position. Its subdivision is picked with buttons showing one beat as
+  written (`BeatNotationIcon`); no "Taktart" label. The metronome offers only
+  even meters (`METRONOME_METERS`); uneven ones are Taktskifter's.
+  **Compound meters** (6/8, 9/8, 12/8 — `isCompound`) are beaten in dotted
+  notes, as on any metronome: `Rhythm.notesPerBeat` is 3, the tempo counts
+  dotted quarters, and a beat splits into 3 or 6, never 2. Taktskifter's bars
+  set `notesPerBeat: 1` explicitly — a passage clicks each bar in its own note
+  value. "Kopier lenke" sits under the card (`PracticeCard`), not in it. The other two tools are
+  a metronome and a rhythm trainer that plays a tuplet
   (5 quarters over 3/4, 7 eighths over 3/4, …) against the beats. No API, no
   guard. The timing model is pure and tested in `src/lib/utils/rhythm.ts`
   (offsets as fractions of the bar); `src/lib/audio/clickPlayer.svelte.ts`

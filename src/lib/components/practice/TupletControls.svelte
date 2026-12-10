@@ -2,6 +2,7 @@
   import InlineSelect from "./InlineSelect.svelte";
   import { capitalize } from "$lib/utils/text";
   import {
+    beatsInBar,
     MAX_TUPLET_NOTES,
     MIN_TUPLET_NOTES,
     tupletName,
@@ -35,7 +36,7 @@
   );
 
   let spanItems = $derived(
-    tupletSpans(rhythm.meter).map((span) => ({
+    tupletSpans(beatsInBar(rhythm)).map((span) => ({
       value: String(span),
       name: `over ${span} slag`,
     })),
