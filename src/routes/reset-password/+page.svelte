@@ -94,6 +94,7 @@
             <input
               id="newPassword"
               type="password"
+              autocomplete="new-password"
               required
               placeholder="Skriv inn nytt passord"
               bind:value={newPassword}
@@ -111,6 +112,7 @@
             <input
               id="confirmPassword"
               type="password"
+              autocomplete="new-password"
               required
               placeholder="Gjenta nytt passord"
               bind:value={confirmPassword}

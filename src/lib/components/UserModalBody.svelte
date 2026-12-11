@@ -48,6 +48,7 @@
     <Input
       id="userPassword"
       type="password"
+      autocomplete="new-password"
       value={form.password}
       oninput={onInput("password")}
       placeholder={isEditing
