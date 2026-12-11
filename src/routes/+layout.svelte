@@ -3,7 +3,6 @@
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";
   import { page } from "$app/state";
-  import { goto } from "$app/navigation";
   import { ThemeProvider } from "flowbite-svelte";
   import { auth } from "$lib/stores/auth.svelte";
   import Header from "$lib/components/Header.svelte";
@@ -15,16 +14,10 @@
   // actions.
   const flowbiteTheme = { modal: { footer: "justify-end" } };
 
-  // Routes reachable without a session (login + the emailed reset-password link).
-  const PUBLIC_ROUTES = ["/login", "/reset-password"];
-
-  // Client-side auth gate (replaces the old App.svelte onMount redirect).
+  // Signed-out visitors never get here on a protected route — the gate is the
+  // root load in `+layout.ts`.
   onMount(async () => {
-    if (auth.isAuthenticated) {
-      await auth.loadRoles();
-    } else if (!PUBLIC_ROUTES.includes(page.url.pathname)) {
-      goto("/login");
-    }
+    if (auth.isAuthenticated) await auth.loadRoles();
   });
 </script>
 

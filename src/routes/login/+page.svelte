@@ -4,7 +4,12 @@
   import { page } from "$app/state";
   import { Mail, Lock, Check, ArrowRight, Info } from "@lucide/svelte";
   import { Modal } from "flowbite-svelte";
-  import { auth, SESSION_EXPIRED_PARAM } from "$lib/stores/auth.svelte";
+  import { auth } from "$lib/stores/auth.svelte";
+  import {
+    REDIRECT_PARAM,
+    SESSION_EXPIRED_PARAM,
+    safeRedirectTarget,
+  } from "$lib/utils/loginRedirect";
   import { users as usersApi } from "$lib/api/users";
 
   const CONTACT_URL = "https://www.stavanger-brassband.com/styret";
@@ -19,6 +24,11 @@
   // told why they are back here instead of being dropped without explanation.
   let sessionExpired = $derived(
     page.url.searchParams.has(SESSION_EXPIRED_PARAM),
+  );
+
+  // The page a shared link (or an expired session) was headed for, or Hjem.
+  let redirectTarget = $derived(
+    safeRedirectTarget(page.url.searchParams.get(REDIRECT_PARAM)),
   );
 
   // Self-service password reset (v2 backend only). `forgotDone` shows a neutral
@@ -44,11 +54,16 @@
   }
 
   onMount(() => {
-    if (auth.isAuthenticated) goto("/");
+    if (auth.isAuthenticated) goto(redirectTarget, { replaceState: true });
   });
 
   async function doLogin(event: SubmitEvent) {
     event.preventDefault();
+    // Read before signing in, not after: once `auth.login` flips
+    // `isAuthenticated`, the layout remounts this page and the new instance
+    // already navigates to the target — so by the time this resumes, `page.url`
+    // is the target itself, has no redirect param, and would read as Hjem.
+    const target = redirectTarget;
     isLoggingIn = true;
     loginErrorMessage = "";
 
@@ -59,7 +74,8 @@
     if (!rememberMe) localStorage.removeItem("lastUserName");
 
     if (result.success) {
-      goto("/");
+      // Replace /login in history, so Back from the target doesn't return here.
+      goto(target, { replaceState: true });
     } else {
       loginErrorMessage = result.message;
     }
@@ -116,6 +132,7 @@
             id="email"
             name="email"
             type="email"
+            autocomplete="username"
             required
             placeholder="Skriv inn epost"
             bind:value={email}
@@ -131,6 +148,7 @@
             id="password"
             name="password"
             type="password"
+            autocomplete="current-password"
             required
             placeholder="Skriv inn passord"
             bind:value={password}
@@ -194,6 +212,7 @@
         <input
           id="forgotEmail"
           type="email"
+          autocomplete="email"
           placeholder="Skriv inn epost"
           bind:value={forgotEmail}
         />
