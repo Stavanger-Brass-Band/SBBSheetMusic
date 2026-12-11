@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.14.1](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.14.0...v2.14.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **auth:** return to the linked page after signing in ([#84](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/issues/84)) ([f3f5a70](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/commit/f3f5a70fce8d1ab16ec3d7e50c6c0cdd5240e84f))
+
 ## [2.14.0](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.13.0...v2.14.0) (2026-12-10)
 
 
