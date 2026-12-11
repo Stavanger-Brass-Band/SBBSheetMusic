@@ -218,9 +218,14 @@ accent (`#EA5B0C`).
 ## Routing & auth
 
 - SPA only: `+layout.ts` sets `ssr = false; prerender = false; csr = true`.
-- The root `+layout.svelte` is the auth gate (redirects to `/login` when not
-  authenticated). Admin-only pages add a `+page.ts` calling `requireAdmin()`
-  (`src/lib/guards.ts`).
+- The auth gate is the root **`+layout.ts` load**, not the layout component:
+  page guards run in their own loads before anything mounts, and a signed-out
+  visitor fails every role check, so a gate in `onMount` would only ever see
+  the `/` a guard had already redirected to. It sends a signed-out visitor to
+  `/login?redirect=<path>`, and signing in returns there. Build and read that
+  URL only through `src/lib/utils/loginRedirect.ts`, which accepts only
+  same-site paths (the param arrives in links anyone can craft). Admin-only
+  pages add a `+page.ts` calling `requireAdmin()` (`src/lib/guards.ts`).
 - Member hierarchy lives **under Hjem**: `/`, `/project/[id]`,
   `/project/[projectId]/set/[id]`. `/set/[id]` is its counterpart reached from
   Arkivliste — a read-only set view (parts, downloads, no edit controls) for a

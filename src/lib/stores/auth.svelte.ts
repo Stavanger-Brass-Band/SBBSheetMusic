@@ -8,6 +8,7 @@ import {
   type TokenResponse,
 } from "$lib/api/auth";
 import { capabilitiesFrom } from "$lib/roles";
+import { LOGIN_PATH, loginUrl } from "$lib/utils/loginRedirect";
 
 const ACCESS_TOKEN_KEY = "access_token";
 const REFRESH_TOKEN_KEY = "refresh_token";
@@ -23,7 +24,6 @@ const PROFILE_PICTURE_VERSION_KEY = "profilePictureVersion";
 const ASSIGNED_PART_IDS_KEY = "assignedPartIds";
 const INSTRUMENT_GROUPS_KEY = "instrumentGroups";
 const LAST_USER_NAME_KEY = "lastUserName";
-const LOGIN_PATH = "/login";
 
 /**
  * A cached list of strings, or none if there is nothing usable stored. Anything
@@ -48,12 +48,6 @@ function loginFailureMessage(data: TokenResponse): string {
     return "Feil e-post eller passord.";
   return data.detail ?? "Kunne ikke logge inn. Prøv igjen.";
 }
-
-/**
- * Query flag the login screen reads to explain that the session ran out rather
- * than the user signing out. Set by `endExpiredSession`.
- */
-export const SESSION_EXPIRED_PARAM = "expired";
 
 /**
  * Authentication state and actions, modeled as a Svelte 5 rune class.
@@ -407,13 +401,15 @@ class AuthState {
    * is told why, otherwise the user is dropped out of whatever they were doing
    * with no explanation.
    *
+   * The page they were on is remembered, so signing in again puts them back.
+   *
    * Every concurrent 401 lands here, so only the first still has a session to
    * end; the rest would otherwise each queue their own navigation.
    */
   endExpiredSession(): void {
     if (!this.#isAuthenticated) return;
     this.#clearSession();
-    goto(`${LOGIN_PATH}?${SESSION_EXPIRED_PARAM}=1`);
+    goto(loginUrl(browser ? window.location : null, { expired: true }));
   }
 
   /** Wipes the persisted session (tokens + role flags), leaving state alone. */
