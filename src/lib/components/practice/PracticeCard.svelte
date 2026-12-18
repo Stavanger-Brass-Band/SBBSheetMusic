@@ -278,7 +278,10 @@
     align-items: center;
     margin: -4px calc(-1 * var(--card-padding-x))
       calc(-1 * var(--card-padding-y));
-    padding: 18px var(--card-padding-x) calc(18px + env(safe-area-inset-bottom));
+    /* `max`, not a sum: the home indicator sits inside the inset, so the
+       bar's own room only has to reach past it — added on top, an iPhone on
+       its side got twice the room below the buttons as above them. */
+    padding: 18px var(--card-padding-x) max(18px, env(safe-area-inset-bottom));
     border-top: 1px solid var(--border-subtle);
     border-radius: 0 0 var(--radius-lg) var(--radius-lg);
     background: var(--surface-card);
@@ -321,6 +324,20 @@
     flex-shrink: 0;
   }
 
+  /* Too narrow for the margin: below this, a 260px margin holding one number
+     left the slider a sliver between − and + (a phone on its side). The
+     number takes only its own width and the slider everything left over —
+     without its unit, as on a phone, which would be wider than the number. */
+  @media (max-width: 900px) {
+    .dock {
+      grid-template-columns: auto minmax(0, 1fr);
+      column-gap: 24px;
+    }
+    .dock__unit {
+      display: none;
+    }
+  }
+
   /* Last, so it overrides the rules above at equal specificity. A phone has
      the bar in two rows, under the thumb: the tempo — the number, then −,
      slider and + — and playing underneath, Start with Tapp beside it, since
@@ -350,9 +367,6 @@
     .dock__value {
       font-size: 28px;
       line-height: 1;
-    }
-    .dock__unit {
-      display: none;
     }
     /*
      * The bar's background carried on below it, down past the screen's edge.
