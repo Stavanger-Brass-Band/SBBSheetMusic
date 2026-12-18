@@ -291,9 +291,14 @@ accent (`#EA5B0C`).
   bottom: `PracticeCard`'s playback bar (tempo number, −, slider, +, Tapp,
   Start — the only Start and the only tempo control), pinned to the bottom of
   the screen with `position: sticky` while the card is in view. Wide, it is
-  one row on the card's grid (number in the margin, Start in the corner); on
-  phones (≤700px) two rows, the number and −/+ over Start and Tapp. A tool
-  passes `tempoUnit` for the label under the number.
+  one row on the card's grid (number in the margin, Start in the corner); at
+  ≤900px still one row, but the number leaves the margin and its unit label
+  so the slider gets the room (a phone on its side); on phones (≤700px) two
+  rows, the number and −/+ over Start and Tapp. A tool passes `tempoUnit` for
+  the label under the number, shown only above 900px. −/+ (`TempoStepButton`)
+  step by one on a tap and, held, by tens to the next round tempo
+  (`nextRoundTempo`). The card sets `touch-action: manipulation` so quick
+  taps aren't taken as a double tap and zoomed by iOS Safari — keep it.
   Notes are drawn by `NotationTrack` from a `Notation` (`rhythm.ts`: note
   value, beam groups, tuplet number, dotted), on a one-line rhythm staff
   (percussion style: a line, the time signature, an end barline as tall as

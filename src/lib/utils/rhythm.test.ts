@@ -10,6 +10,9 @@ import {
   DEFAULT_TUPLET_TRAINER,
   MAX_TUPLET_NOTES,
   MIN_TUPLET_NOTES,
+  MAX_TEMPO,
+  MIN_TEMPO,
+  nextRoundTempo,
   readRhythmParams,
   rhythmParams,
   hasSameClicks,
@@ -546,5 +549,24 @@ describe("withMeter", () => {
     );
 
     expect(changed.tuplet).toEqual({ notes: 5, spanBeats: 3 });
+  });
+});
+
+describe("nextRoundTempo", () => {
+  it("goes to the next round tempo, not ten past the current one", () => {
+    expect(nextRoundTempo(87, 1)).toBe(90);
+    expect(nextRoundTempo(87, -1)).toBe(80);
+  });
+
+  it("moves a whole step from a tempo that is already round", () => {
+    expect(nextRoundTempo(90, 1)).toBe(100);
+    expect(nextRoundTempo(90, -1)).toBe(80);
+  });
+
+  it("stops at the tempo range's ends", () => {
+    expect(nextRoundTempo(MAX_TEMPO - 3, 1)).toBe(MAX_TEMPO);
+    expect(nextRoundTempo(MAX_TEMPO, 1)).toBe(MAX_TEMPO);
+    expect(nextRoundTempo(MIN_TEMPO + 3, -1)).toBe(MIN_TEMPO);
+    expect(nextRoundTempo(MIN_TEMPO, -1)).toBe(MIN_TEMPO);
   });
 });
