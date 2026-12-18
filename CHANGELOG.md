@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.14.2](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.14.1...v2.14.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **practice:** touch and layout fixes for the playback bar ([#86](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/issues/86)) ([8bcea1d](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/commit/8bcea1d9a52fbb3935c5f64cd4a0eeb8c7689cc3))
+
 ## [2.14.1](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.14.0...v2.14.1) (2026-12-11)
 
 
