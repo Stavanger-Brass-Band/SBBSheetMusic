@@ -129,6 +129,22 @@ export function clampTempo(tempo: number): number {
   return Math.min(MAX_TEMPO, Math.max(MIN_TEMPO, Math.round(tempo)));
 }
 
+/** How far a held − or + moves the tempo at a time. */
+export const TEMPO_HOLD_STEP = 10;
+
+/**
+ * The next round tempo in a direction: from 87, 90 going up and 80 going
+ * down. A held − or + lands on round tempos, as a metronome's dial does, so
+ * the single steps that follow start from a number that's easy to count on.
+ */
+export function nextRoundTempo(tempo: number, direction: 1 | -1): number {
+  const next =
+    direction > 0
+      ? Math.floor(tempo / TEMPO_HOLD_STEP) * TEMPO_HOLD_STEP + TEMPO_HOLD_STEP
+      : Math.ceil(tempo / TEMPO_HOLD_STEP) * TEMPO_HOLD_STEP - TEMPO_HOLD_STEP;
+  return clampTempo(next);
+}
+
 /**
  * Whether a meter is compound — beaten in dotted notes, three to a beat, as
  * every metronome and conductor does: 6/8, 9/8 and 12/8 (and their sixteenth

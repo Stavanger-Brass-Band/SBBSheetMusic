@@ -1,13 +1,12 @@
 <script lang="ts">
   import { onDestroy, untrack, type Snippet } from "svelte";
   import { page } from "$app/state";
-  import { CircleAlert, Link, Minus, Plus } from "@lucide/svelte";
-  import { Button } from "$lib/components/ui";
+  import { CircleAlert, Link } from "@lucide/svelte";
   import type { ClickPlayer } from "$lib/audio/clickPlayer.svelte";
   import { replaceListUrl } from "$lib/utils/listNavigation";
-  import { clampTempo, MAX_TEMPO, MIN_TEMPO } from "$lib/utils/rhythm";
   import TapTempoButton from "./TapTempoButton.svelte";
   import TempoSlider from "./TempoSlider.svelte";
+  import TempoStepButton from "./TempoStepButton.svelte";
   import TransportButton from "./TransportButton.svelte";
 
   /**
@@ -140,27 +139,9 @@
       </div>
       <div class="dock__controls">
         <div class="dock__adjust">
-          <Button
-            variant="secondary"
-            iconOnly
-            aria-label="Saktere"
-            title="Saktere"
-            disabled={tempo <= MIN_TEMPO}
-            onclick={() => ontempochange(clampTempo(tempo - 1))}
-          >
-            <Minus size={16} />
-          </Button>
+          <TempoStepButton direction={-1} {tempo} onchange={ontempochange} />
           <TempoSlider id="tempo-slider" {tempo} onchange={ontempochange} />
-          <Button
-            variant="secondary"
-            iconOnly
-            aria-label="Raskere"
-            title="Raskere"
-            disabled={tempo >= MAX_TEMPO}
-            onclick={() => ontempochange(clampTempo(tempo + 1))}
-          >
-            <Plus size={16} />
-          </Button>
+          <TempoStepButton direction={1} {tempo} onchange={ontempochange} />
         </div>
         <div class="dock__play">
           <TapTempoButton onchange={ontempochange} />
@@ -225,6 +206,11 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+    /* Everything here is tapped in quick runs — −/+, Tapp, a beat to mute, a
+       time signature per bar — and Safari on an iPhone takes two quick taps as
+       a double tap and zooms. `manipulation` turns that off for everything in
+       the card while leaving scrolling and pinch-zoom alone. */
+    touch-action: manipulation;
   }
   .below {
     display: flex;
