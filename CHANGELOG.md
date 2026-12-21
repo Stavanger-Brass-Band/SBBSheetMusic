@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.14.3](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.14.2...v2.14.3) (2026-12-21)
+
+
+### Bug Fixes
+
+* **practice:** make the practice clicks louder ([#88](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/issues/88)) ([ff4bcfe](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/commit/ff4bcfe6a2fc3d70c0d5c2cc844e5b25c4c74ea4))
+
 ## [2.14.2](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.14.1...v2.14.2) (2026-12-18)
 
 
