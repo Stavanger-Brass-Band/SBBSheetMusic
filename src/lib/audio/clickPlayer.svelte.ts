@@ -36,6 +36,9 @@ const START_DELAY_SECONDS = 0.08;
  * Each layer's sound. Pitch and timbre both differ, so the tuplet can be picked
  * out of the pulse even where they land together on beat 1. Synthesised rather
  * than sampled: there's nothing to load, so the first tap plays at once.
+ *
+ * Gains are set so the loudest click peaks at full scale: a click is heard over
+ * a phone speaker, across a room, under a horn being played.
  */
 const VOICES: Record<
   ClickLayer,
@@ -52,27 +55,35 @@ const VOICES: Record<
     wave: "sine",
     frequency: 1000,
     accentFrequency: 1500,
-    gain: 0.5,
-    accentGain: 0.8,
+    gain: 0.65,
+    accentGain: 1,
     decaySeconds: 0.05,
   },
   subdivision: {
     wave: "sine",
     frequency: 800,
     accentFrequency: 800,
-    gain: 0.18,
-    accentGain: 0.18,
+    gain: 0.25,
+    accentGain: 0.25,
     decaySeconds: 0.03,
   },
   tuplet: {
     wave: "triangle",
     frequency: 587,
     accentFrequency: 784,
-    gain: 0.6,
-    accentGain: 0.8,
+    gain: 0.75,
+    accentGain: 1,
     decaySeconds: 0.09,
   },
 };
+
+/**
+ * How long a click stays at its peak before it dies away. The ear judges
+ * loudness over tens of milliseconds, so a click that starts falling the moment
+ * it peaks sounds far quieter than its level; a short hold carries several times
+ * the energy and still reads as a click, not a beep.
+ */
+const HOLD_SECONDS = 0.01;
 
 /** One bar as it was booked, kept so the screen can follow what is heard. */
 interface BookedBar {
@@ -148,6 +159,12 @@ export class ClickPlayer {
    * already booked for the next tenth of a second by disconnecting it.
    */
   #output: GainNode | null = null;
+  /**
+   * Catches the peaks where layers land together — beat 1 sounds the pulse and
+   * the tuplet at full level at once — so they're held under full scale rather
+   * than clipped by the sound card into a crackle. Made with the context.
+   */
+  #limiter: DynamicsCompressorNode | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
   #bars: BookedBar[] = [];
   #nextClick = 0;
@@ -222,8 +239,9 @@ export class ClickPlayer {
     const resumed = this.#context.resume();
 
     const context = this.#context;
+    this.#limiter ??= createLimiter(context);
     this.#output = context.createGain();
-    this.#output.connect(context.destination);
+    this.#output.connect(this.#limiter);
     this.#bars = [];
     this.#endTime = null;
     this.#bookBar(0, context.currentTime + START_DELAY_SECONDS);
@@ -266,6 +284,7 @@ export class ClickPlayer {
     this.stop();
     void this.#context?.close();
     this.#context = null;
+    this.#limiter = null;
   }
 
   #follow = () => {
@@ -440,19 +459,19 @@ export class ClickPlayer {
       : voice.frequency;
 
     // A 2ms rise rather than an instant start, which the speaker renders as a
-    // pop; then an exponential fall, which the ear hears as a click dying away.
+    // pop; a hold at the peak (see `HOLD_SECONDS`); then an exponential fall,
+    // which the ear hears as a click dying away.
     const envelope = context.createGain();
     const peak = click.accent ? voice.accentGain : voice.gain;
+    const end = time + HOLD_SECONDS + voice.decaySeconds;
     envelope.gain.setValueAtTime(0.0001, time);
     envelope.gain.exponentialRampToValueAtTime(peak, time + 0.002);
-    envelope.gain.exponentialRampToValueAtTime(
-      0.0001,
-      time + voice.decaySeconds,
-    );
+    envelope.gain.setValueAtTime(peak, time + HOLD_SECONDS);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, end);
 
     oscillator.connect(envelope).connect(output);
     oscillator.start(time);
-    oscillator.stop(time + voice.decaySeconds + 0.01);
+    oscillator.stop(end + 0.01);
     this.#bookedSounds.push({ time, envelope });
   }
 
@@ -484,4 +503,21 @@ export class ClickPlayer {
       this.#wakeLock = null;
     }
   }
+}
+
+/**
+ * A compressor set up as a limiter: it leaves everything below 1dB under full
+ * scale alone and flattens what goes over, fast enough to catch a click's
+ * onset. Its built-in make-up gain is a fraction of a decibel at this threshold.
+ */
+function createLimiter(context: AudioContext): DynamicsCompressorNode {
+  const limiter = new DynamicsCompressorNode(context, {
+    threshold: -1,
+    knee: 0,
+    ratio: 20,
+    attack: 0.001,
+    release: 0.05,
+  });
+  limiter.connect(context.destination);
+  return limiter;
 }
