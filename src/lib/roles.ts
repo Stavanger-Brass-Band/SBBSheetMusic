@@ -59,11 +59,11 @@ export const READ_LIBRARY_ROLES: readonly Role[] = [
 ];
 
 /**
- * Roles with any catalog access at all. A `Musikant` is narrowed to the active
- * projects — the API filters collections to them and answers 403 for anything
- * outside — while the roles above see everything. A user holding none of these
- * gets no sets, no projects and no download tokens, so the UI offers them
- * neither.
+ * Roles with any catalog access at all. A `Musikant` sees the whole archive
+ * list, read-only — the API blanks its download links — but may open and
+ * download only the sets on active projects, and answers 403 for anything
+ * else; the roles above may open everything. A user holding none of these gets
+ * no sets, no projects and no download tokens, so the UI offers them neither.
  */
 export const CATALOG_ACCESS_ROLES: readonly Role[] = [
   "Musikant",

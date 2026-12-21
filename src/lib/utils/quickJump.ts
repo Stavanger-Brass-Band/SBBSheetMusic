@@ -83,26 +83,39 @@ export function pageResults(
 }
 
 /**
+ * A set's row in the archive list, found by its title: where a set leads that
+ * opens nowhere else. The archive lists every set to every catalog reader, but a
+ * Musikant may only open and download the ones on their running projects, so
+ * for the rest the read-only row is all there is to show.
+ */
+function archiveRowFor(set: MusicSet): string | null {
+  const title = set.title?.trim();
+  return title ? `/archive?search=${encodeURIComponent(title)}` : null;
+}
+
+/**
  * Sets as rows: the editor for someone who may change the set, the read-only view
  * for a library reader, and for a Musikant the set as it sits on one of their
  * projects — taken from the expanded `projects`, which the API fills with the
  * ones that reader may see.
  *
- * A set that opens nowhere is dropped rather than offered as a dead row. For a
- * Musikant that means a set on none of their running projects simply isn't
- * offered, which is the same set the API would refuse them anyway.
+ * Any other set a Musikant finds leads to its row in the archive list. The
+ * search returns the whole archive, so dropping those would leave quick jump
+ * claiming that sets the archive lists don't exist. A set with neither a route
+ * nor a title to find it by is dropped rather than offered as a dead row.
  */
 export function setResults(
   sets: MusicSet[],
   capabilities: SetRouteCapabilities,
 ): QuickJumpResult[] {
   return sets.flatMap((set) => {
+    if (!set.id) return [];
     // The first expanded project, since a reader who needs one needs only one.
     // Their order isn't documented, and for a Musikant there is rarely more than
     // a single running project to choose between.
-    const href = set.id
-      ? setRouteFor(set.id, capabilities, set.projects?.[0]?.id)
-      : null;
+    const href =
+      setRouteFor(set.id, capabilities, set.projects?.[0]?.id) ??
+      archiveRowFor(set);
     if (!href) return [];
 
     const byline = [set.composer, set.arranger && `Arr. ${set.arranger}`]

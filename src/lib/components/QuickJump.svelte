@@ -181,10 +181,11 @@
     const request = ++latestRequest;
     searchFailed = false;
 
-    // Both searches need catalog access of any kind, and the API narrows each to
-    // what the roles reach. A reader who can't open a set from its own id — a
-    // Musikant — gets the projects expanded alongside it, because a project is
-    // the only route they have into a set (see `canOpenSetRoute`).
+    // Both searches need catalog access of any kind. The API narrows projects to
+    // what the roles reach but answers sets from the whole archive. A reader who
+    // can't open a set from its own id — a Musikant — gets the projects
+    // expanded alongside it, because a project is the only route they have into
+    // a set (see `canOpenSetRoute`); the rest lead to the archive list.
     const wantsSets = auth.canAccessCatalog;
     const wantsProjects = auth.canAccessCatalog;
     const needsProjectContext = !canOpenSetRoute(auth);

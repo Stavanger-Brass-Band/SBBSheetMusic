@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
-  import { beforeNavigate, goto } from "$app/navigation";
+  import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
   import { page } from "$app/state";
   import { Modal, Tabs, TabItem } from "flowbite-svelte";
   import {
@@ -122,6 +122,11 @@
 
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
+  // The query string this page last wrote itself (see `syncUrl`). Writing it is
+  // a real navigation, so without this every keystroke would arrive back here
+  // and rebuild the list it had just fetched.
+  let ownQueryString: string | null = null;
+
   function fetchSets(top: number, skip: number) {
     return sheetMusic.searchSets({
       search: searchTerm.trim() || undefined,
@@ -147,8 +152,20 @@
     if (!isSameSort(sort, DEFAULT_SORT))
       params.push(`sort=${sort.field}`, `dir=${sort.direction}`);
     if (pagesLoaded > 1) params.push(`pages=${pagesLoaded}`);
+    // Read back through `URL`, which encodes a few characters `encodeURIComponent`
+    // leaves alone (an apostrophe in "Don't"), so it compares equal to `url.search`.
+    ownQueryString = new URL(`?${params.join("&")}`, page.url).search;
     replaceListUrl(params, page.url.pathname);
   }
+
+  // Any other arrival is a view to rebuild from the URL: the first paint, and a
+  // link to the archive while already on it — quick jump sends a Musikant to a
+  // set's row as `/archive?search=…`, which reuses this page instead of mounting
+  // a new one, so `onMount` alone would leave the old list standing.
+  afterNavigate(({ to }) => {
+    if (to?.url.search === ownQueryString) return;
+    restoreFromUrl();
+  });
 
   async function runSearch() {
     searching = true;
@@ -171,18 +188,23 @@
     loadingMore = false;
   }
 
-  /** First paint: rebuild whatever the URL describes in a single request. */
+  /** Rebuild whatever the URL describes in a single request. */
   async function restoreFromUrl() {
     const params = page.url.searchParams;
+    ownQueryString = page.url.search;
     searchTerm = params.get("search") ?? "";
     selectedCategory = params.get("category") ?? "";
     sort = readSortParams(params, SORTABLE_FIELDS, DEFAULT_SORT);
     pagesLoaded = parsePagesParam(params.get("pages"));
 
+    // After the first paint, keep the current rows up while the new ones load,
+    // as a search does.
+    if (!loading) searching = true;
     const top = pagesLoaded * PAGE_SIZE;
     const res = await fetchSets(top, 0);
     items = res ?? [];
     hasMore = (res?.length ?? 0) === top;
+    searching = false;
     loading = false;
     restoreScroll();
   }
@@ -305,7 +327,6 @@
   }
 
   onMount(() => {
-    restoreFromUrl();
     loadCategories();
 
     // Follow the breakpoint live, so rotating a phone or resizing re-folds the
@@ -391,12 +412,13 @@
   {/if}
 </div>
 
-<!-- A Musikant is served only the sets on a running project, so without saying so
-     the list reads as an archive with most of it missing. -->
+<!-- A Musikant sees the whole archive but may only open and download the sets on
+     a running project, and only from that project. Without saying so, rows that
+     open nothing and offer no download read as broken. -->
 {#if !auth.canReadLibrary}
   <p class="scope-note">
-    Du ser notesettene som hører til aktive prosjekt. Ta kontakt med en
-    administrator for tilgang til hele arkivet.
+    Her ser du alt som finnes i notearkivet. Notene laster du ned fra de aktive
+    prosjektene dine på <a href="/">Hjem</a>.
   </p>
 {/if}
 
@@ -875,5 +897,13 @@
     font-size: 13px;
     line-height: 1.5;
     color: var(--text-muted);
+  }
+  .scope-note a {
+    color: var(--text-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .scope-note a:hover {
+    color: var(--brass-400);
   }
 </style>
