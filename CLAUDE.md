@@ -252,7 +252,10 @@ accent (`#EA5B0C`).
   `canOpenSetRoute()` is false — a Musikant, who reaches a set only through a
   project — the sets search adds `$expand=projects` and `setRouteFor()` routes
   each hit through the first project the API expanded, since it expands only the
-  ones that reader may see. Sets on none of them are dropped. The result
+  ones that reader may see. Sets on none of them lead to their read-only row
+  in the archive (`/archive?search=<title>`), since the archive lists every set
+  to a Musikant; the archive page rebuilds from the URL on such a same-page
+  arrival (`afterNavigate`), skipping the URL writes it made itself. The result
   model is pure and tested in `src/lib/utils/quickJump.ts`; the component keeps
   only the overlay, the keystrokes and the requests. Built on Flowbite's
   `Dialog`, **not** its `CommandPalette`, which filters a client-side list and
@@ -366,7 +369,11 @@ accent (`#EA5B0C`).
   `CatalogAccessService`): `Musikant` sees only projects running today and the
   sets on them, `Arkivleser` (plus `Noteansvarlig`/`Admin`) sees the whole
   library, and a user with none of those gets no sets, projects or download
-  tokens. Collections come back filtered; a resource outside the scope answers
+  tokens. One exception: the **archive list** (`GET /sheetmusic/sets`) returns
+  every set to every catalog role, with `zipDownloadUrl`/`partsUrl` blanked
+  where the caller can't open it (sheetmusic-api#456) — so a Musikant sees
+  Arkivliste read-only: no row opens, no ZIP, downloads only from a running
+  project. Other collections come back filtered; a resource outside the scope answers
   **403**, including `/zip/token`. So catalog reads use `client.getCatalog*` and
   return a `CatalogResult` — pages must show "ingen tilgang" separately from
   "kunne ikke laste", and neither may name the resource they couldn't show. Admin

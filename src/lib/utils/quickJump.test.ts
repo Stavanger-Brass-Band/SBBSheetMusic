@@ -62,9 +62,12 @@ describe("setResults", () => {
     expect(setResults(sets, EDITOR)[0].href).toBe("/set/edit/set-1");
   });
 
-  /** With no expanded project there is no way for a Musikant into the set. */
-  it("offers no sets to a Musikant when the projects weren't expanded", () => {
-    expect(setResults(sets, MUSIKANT)).toEqual([]);
+  /** With no expanded project the archive row is all a Musikant may see. */
+  it("sends a Musikant to the archive row when the projects weren't expanded", () => {
+    expect(setResults(sets, MUSIKANT).map((row) => row.href)).toEqual([
+      "/archive?search=Land%20of%20the%20Long%20White%20Cloud",
+      "/archive?search=Ave%20Maria",
+    ]);
   });
 
   it("routes a Musikant through the project the set is on", () => {
@@ -81,13 +84,22 @@ describe("setResults", () => {
     );
   });
 
-  it("drops a set on none of the projects a Musikant may see", () => {
-    const orphaned: MusicSet[] = [
+  it("sends a Musikant to the archive row for a set on none of their projects", () => {
+    const offProject: MusicSet[] = [
       { id: "set-1", title: "Fanfare", projects: [] },
       { id: "set-2", title: "Ave Maria", projects: null },
     ];
 
-    expect(setResults(orphaned, MUSIKANT)).toEqual([]);
+    expect(setResults(offProject, MUSIKANT).map((row) => row.href)).toEqual([
+      "/archive?search=Fanfare",
+      "/archive?search=Ave%20Maria",
+    ]);
+  });
+
+  it("drops a Musikant's set that has neither a project nor a title to find", () => {
+    const untitled: MusicSet[] = [{ id: "set-1", title: "  ", projects: [] }];
+
+    expect(setResults(untitled, MUSIKANT)).toEqual([]);
   });
 
   it("still opens the set directly for a reader who may, project or not", () => {
