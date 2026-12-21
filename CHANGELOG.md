@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.14.4](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.14.3...v2.14.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **archive:** show the whole archive read-only to a Musikant ([#90](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/issues/90)) ([8773628](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/commit/8773628b27aa870e2ea545a9d00e82eedc221036))
+
 ## [2.14.3](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.14.2...v2.14.3) (2026-12-21)
 
 
