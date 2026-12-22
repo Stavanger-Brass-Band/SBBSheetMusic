@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.15.0](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.14.4...v2.15.0) (2026-12-22)
+
+
+### Features
+
+* **bands:** work in one band at a time across organizations ([#92](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/issues/92)) ([8e87af5](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/commit/8e87af59b0ced0c517e702753b4f837eb75d9654))
+
 ## [2.14.4](https://github.com/Stavanger-Brass-Band/SBBSheetMusic/compare/v2.14.3...v2.14.4) (2026-12-21)
 
 
