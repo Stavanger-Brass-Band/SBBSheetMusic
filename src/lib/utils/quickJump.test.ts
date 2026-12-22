@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  bandResults,
   flattenGroups,
   memberResults,
   pageResults,
@@ -408,5 +409,49 @@ describe("stepIndex", () => {
   it("stays put when there is nothing to walk", () => {
     expect(stepIndex(0, 1, 0)).toBe(0);
     expect(stepIndex(0, -1, 0)).toBe(0);
+  });
+});
+
+describe("bandResults", () => {
+  const sbbOrg = {
+    id: "org-sbb",
+    name: "Stavanger Brass Band",
+    shortName: "SBB",
+  };
+  const bands = [
+    { id: "band-sbb", name: "SBB", shortName: "SBB", organization: sbbOrg },
+    { id: "band-ung", name: "SBB Ung", shortName: "Ung", organization: sbbOrg },
+  ];
+
+  it("offers the other bands as switches", () => {
+    expect(bandResults(bands, "band-sbb", "")).toEqual([
+      {
+        id: "band-band-ung",
+        kind: "band",
+        label: "Bytt til SBB Ung",
+        detail: undefined,
+        href: "/?band=band-ung",
+      },
+    ]);
+  });
+
+  it("filters by band or organization name", () => {
+    expect(bandResults(bands, null, "ung").map((row) => row.id)).toEqual([
+      "band-band-ung",
+    ]);
+    expect(bandResults(bands, null, "stavanger")).toHaveLength(2);
+  });
+
+  it("keeps the reader on the page they opened quick jump on", () => {
+    expect(
+      bandResults(bands, "band-sbb", "", {
+        pathname: "/user/edit/abc",
+        search: "",
+      })[0].href,
+    ).toBe("/user/edit/abc?band=band-ung");
+  });
+
+  it("offers nothing with a single band", () => {
+    expect(bandResults([bands[0]], "band-sbb", "")).toEqual([]);
   });
 });

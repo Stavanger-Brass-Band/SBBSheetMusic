@@ -50,7 +50,7 @@ export interface paths {
         put?: never;
         /**
          * Adds a new category.
-         *     Requires Noteansvarlig or Administrator privileges.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
          */
         post: {
             parameters: {
@@ -124,7 +124,7 @@ export interface paths {
         };
         /**
          * Updates the category identified by categoryIdentifier.
-         *     Requires Noteansvarlig or Administrator privileges.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
          */
         put: {
             parameters: {
@@ -162,7 +162,7 @@ export interface paths {
         post?: never;
         /**
          * Deletes the category identified by categoryIdentifier.
-         *     Requires Noteansvarlig or Administrator privileges.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
          */
         delete: {
             parameters: {
@@ -203,8 +203,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Gets complete list of sheet music sets, optionally expanding parts or projects, or the ones matching queryParams.Search.Search if provided.
-         *     Use ZipDownloadUrl for complete parts download and PartsUrl to list parts.
+         * Gets the archive list for every authenticated role, optionally expanding authorized parts or projects, or matching queryParams.Search.Search if provided.
+         *     Content access remains restricted; ZipDownloadUrl and PartsUrl are empty for sets the caller cannot access.
          */
         get: {
             parameters: {
@@ -561,7 +561,7 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description The request cancellation token. */
+            /** @description The set name and question for the agent. */
             requestBody: {
                 content: {
                     "application/json": components["schemas"]["SetAgentQuestionRequest"];
@@ -856,7 +856,7 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            /** @description Cancellation token for the upload operation. */
+            /** @description The file that has all parts. Needs to be a zip file. */
             requestBody: {
                 content: {
                     "multipart/form-data": {
@@ -889,7 +889,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Adds the PDF content for partIdentifier of set with setIdentifier. */
+        /**
+         * Adds the PDF content for partIdentifier of set with setIdentifier.
+         * @deprecated
+         */
         post: {
             parameters: {
                 query: {
@@ -977,7 +980,7 @@ export interface paths {
         put?: never;
         /**
          * Adds a new project.
-         *     Requires Noteansvarlig, Prosjektleder or Administrator privileges.
+         *     Requires Prosjektleder in the project's band, or Noteansvarlig/Administrator in the band's organization.
          */
         post: {
             parameters: {
@@ -1055,7 +1058,7 @@ export interface paths {
         };
         /**
          * Updates the project identified by projectIdentifier. PS! Provide all values, those not provided will be set to null.
-         *     Requires Noteansvarlig, Prosjektleder or Administrator privileges.
+         *     Requires Prosjektleder in the project's band, or Noteansvarlig/Administrator in the band's organization.
          */
         put: {
             parameters: {
@@ -1164,7 +1167,7 @@ export interface paths {
          * Assigns the given sets to a project. The order of List&lt;string&gt; SetCollectionRequest.SetIdentifiers determines
          *     the sort order of those sets - sets already assigned to the project are moved to match their position in the
          *     list, so this endpoint also covers reordering the sets currently assigned to a project.
-         *     Requires Noteansvarlig, Prosjektleder or Administrator privileges.
+         *     Requires Prosjektleder in the project's band, or Noteansvarlig/Administrator in the band's organization.
          */
         post: {
             parameters: {
@@ -1203,7 +1206,7 @@ export interface paths {
         };
         /**
          * Removes the given sets from a project.
-         *     Requires Noteansvarlig, Prosjektleder or Administrator privileges.
+         *     Requires Prosjektleder in the project's band, or Noteansvarlig/Administrator in the band's organization.
          */
         delete: {
             parameters: {
@@ -1254,7 +1257,7 @@ export interface paths {
         };
         /**
          * Search for a part through the Part index.
-         *     Requires Noteansvarlig or Administrator privileges.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
          */
         get: {
             parameters: {
@@ -1327,7 +1330,7 @@ export interface paths {
         /**
          * Gets a list of all Parts. OData filtering is supported, e.g. $filter=name eq 'partitur'.
          *     Use $expand=aliases to include the enabled aliases of each part.
-         *     Requires Noteansvarlig or Administrator privileges.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
          */
         get: {
             parameters: {
@@ -1367,7 +1370,7 @@ export interface paths {
         put?: never;
         /**
          * Add a new part.
-         *     Requires Noteansvarlig or Administrator privileges.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
          */
         post: {
             parameters: {
@@ -1414,7 +1417,7 @@ export interface paths {
         };
         /**
          * Gets details about part identified by partIdentifier.
-         *     Requires Noteansvarlig or Administrator privileges.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
          */
         get: {
             parameters: {
@@ -1444,7 +1447,7 @@ export interface paths {
         };
         /**
          * Updates information about part identified by partIdentifier PS! Provide all values, those not provided will be set to null.
-         *     Requires Noteansvarlig or Administrator privileges.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
          */
         put: {
             parameters: {
@@ -1482,7 +1485,7 @@ export interface paths {
         post?: never;
         /**
          * Deletes part identified by partIdentifier permanently.
-         *     Requires Noteansvarlig or Administrator privileges.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
          */
         delete: {
             parameters: {
@@ -1526,7 +1529,7 @@ export interface paths {
         put?: never;
         /**
          * Adds alias to part identified by partIdentifier.
-         *     Requires Noteansvarlig or Administrator privileges.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
          */
         post: {
             parameters: {
@@ -1574,7 +1577,7 @@ export interface paths {
         post?: never;
         /**
          * Delete alias from part identified by partIdentifier.
-         *     Requires Noteansvarlig or Administrator privileges.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
          */
         delete: {
             parameters: {
@@ -1618,6 +1621,11 @@ export interface components {
             id?: string;
             name?: null | string;
             inactive?: boolean;
+            /**
+             * Format: uuid
+             * @description Id of the owning organization. Only included in API v2 responses.
+             */
+            organizationId?: null | string;
         };
         ApiPart: {
             /** Format: uuid */
@@ -1627,8 +1635,14 @@ export interface components {
             sortOrder?: number | string;
             indexable?: boolean;
             alwaysDisplay?: boolean;
+            isScore?: boolean;
             instrumentGroup?: null | components["schemas"]["InstrumentGroup"];
             aliases?: string[];
+            /**
+             * Format: uuid
+             * @description Id of the owning organization. Only included in API v2 responses.
+             */
+            organizationId?: null | string;
         };
         ApiProject: {
             /** Format: uuid */
@@ -1639,6 +1653,11 @@ export interface components {
             startDate?: string;
             /** Format: date-time */
             endDate?: string;
+            /**
+             * Format: uuid
+             * @description Id of the owning band. Only included in API v2 responses.
+             */
+            bandId?: null | string;
         };
         /** @description A project summary included in an expanded sheet music set. */
         ApiProjectSummary: {
@@ -1692,6 +1711,11 @@ export interface components {
             projects?: null | components["schemas"]["ApiProjectSummary"][];
             /** @description The categories assigned to this set */
             categories?: components["schemas"]["ApiCategory"][];
+            /**
+             * Format: uuid
+             * @description Id of the owning organization. Only included in API v2 responses.
+             */
+            organizationId?: null | string;
         };
         ApiSetAgentResponse: {
             answer: null | string;
@@ -1755,6 +1779,7 @@ export interface components {
             sortOrder?: number | string;
             indexable?: null | boolean;
             alwaysDisplay?: null | boolean;
+            isScore?: null | boolean;
             instrumentGroup?: null | components["schemas"]["InstrumentGroup"];
         };
         SetAgentQuestionRequest: {

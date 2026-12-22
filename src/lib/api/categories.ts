@@ -1,7 +1,7 @@
 import { createClient } from "./client";
 import type { Category, CategoryRequest } from "$lib/types";
 
-const client = createClient("1.0");
+const client = createClient("2.0");
 
 /**
  * The category catalog. Assigning a category to a music set lives on the v2

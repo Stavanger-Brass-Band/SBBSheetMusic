@@ -1,6 +1,8 @@
 import { createClient } from "./client";
 import type { SquareCrop } from "$lib/utils/profilePicture";
+import type { RoleScope } from "$lib/utils/activeBand";
 import type {
+  AddMemberRequest,
   AssignPartsToUserRequest,
   AssignRoleRequest,
   ForgotPasswordRequest,
@@ -35,6 +37,14 @@ export type ProfilePictureUpload =
   | { status: "invalidFile" }
   | { status: "failed" };
 
+/** A role scope as the query string of the role-removal endpoint. */
+function scopeQuery(scope: RoleScope | null): string {
+  if (!scope) return "";
+  return "bandId" in scope
+    ? `?bandId=${encodeURIComponent(scope.bandId)}`
+    : `?organizationId=${encodeURIComponent(scope.organizationId)}`;
+}
+
 export const users = {
   /**
    * Every user, for the list page. Carries each user's roles and assigned parts
@@ -48,8 +58,20 @@ export const users = {
    */
   get: (id: string) => client.get<User>(`/users/${id}`),
 
-  /** Creates a user. The endpoint returns 200 with no body. */
+  /**
+   * Creates a user, as a Musikant in `bandId` — the API refuses a user that
+   * belongs nowhere. An API that predates bands ignores the field. The endpoint
+   * returns 200 with no body.
+   */
   create: (body: UserRequest) => client.postNoContent("/users/register", body),
+
+  /**
+   * Adds an account that already exists — signed up through another band, or
+   * left with no memberships — to `bandId` as a Musikant. Answers 204 whether or
+   * not they were a member already, and 404 for an e-mail no account has.
+   */
+  addMember: (body: AddMemberRequest) =>
+    client.postNoContent("/users/memberships", body),
 
   /**
    * Updates a user's name/email/password. Omit `password` to leave it
@@ -68,11 +90,22 @@ export const users = {
   deactivate: (id: string) =>
     client.putNoContent(`/users/${id}/deactivate`, {}),
 
-  assignRole: (id: string, roleName: string) =>
-    client.putNoContent<AssignRoleRequest>(`/users/${id}/roles`, { roleName }),
+  /**
+   * Grants a role where it is held: a band role in a band, an organization role
+   * in an organization (see `BAND_ROLES`). `scope` is `null` only against an
+   * API that predates organizations, where roles are held nowhere in particular.
+   */
+  assignRole: (id: string, roleName: string, scope: RoleScope | null) =>
+    client.putNoContent<AssignRoleRequest>(`/users/${id}/roles`, {
+      roleName,
+      ...scope,
+    }),
 
-  removeRole: (id: string, roleName: string) =>
-    client.del(`/users/${id}/roles/${encodeURIComponent(roleName)}`),
+  /** Revokes a role where it is held — the same scope as `assignRole`, as query params. */
+  removeRole: (id: string, roleName: string, scope: RoleScope | null) =>
+    client.del(
+      `/users/${id}/roles/${encodeURIComponent(roleName)}${scopeQuery(scope)}`,
+    ),
 
   /**
    * Sets which parts the user plays, replacing whatever was assigned before —
@@ -80,11 +113,15 @@ export const users = {
    * empty one clears it. The API refuses duplicates and unknown part ids
    * outright, checking both before it writes, so a rejected call leaves the
    * previous assignment intact. Returns 200 with no body.
+   *
+   * Parts are played in a band, so `bandId` says which band's assignment this
+   * replaces. `null` only against an API that predates bands.
    */
-  assignParts: (id: string, partIds: string[]) =>
-    client.putNoContent<AssignPartsToUserRequest>(`/users/${id}/parts`, {
-      partIds,
-    }),
+  assignParts: (id: string, partIds: string[], bandId: string | null) =>
+    client.putNoContent<AssignPartsToUserRequest>(
+      `/users/${id}/parts${bandId ? `?bandId=${encodeURIComponent(bandId)}` : ""}`,
+      { partIds },
+    ),
 
   /** Public: requests a password-reset email. Returns 200 with no body. */
   forgotPassword: (email: string) =>

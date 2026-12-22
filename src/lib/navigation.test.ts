@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { navigationFor, sectionFor } from "./navigation";
+import {
+  bandSwitchHref,
+  navigationFor,
+  pathAfterBandSwitch,
+  sectionFor,
+} from "./navigation";
 import { capabilitiesFrom } from "./roles";
 
 /** Labels only — the ids and hrefs are asserted where they matter below. */
@@ -59,13 +64,14 @@ describe("navigationFor", () => {
     expect(labelsOf(navigation.admin)).toEqual(["Stemmekatalog", "Kategorier"]);
   });
 
-  it("adds Brukere to the overflow for an Admin, and nothing to the primary row", () => {
+  it("adds Brukere and Organisasjon to the overflow for an Admin, and nothing to the primary row", () => {
     const navigation = navigationFor(capabilitiesFrom(["Admin"]));
 
     expect(labelsOf(navigation.admin)).toEqual([
       "Stemmekatalog",
       "Kategorier",
       "Brukere",
+      "Organisasjon",
     ]);
   });
 
@@ -132,6 +138,7 @@ describe("sectionFor", () => {
 
   it("names the sections that own their own list page", () => {
     expect(sectionFor("/archive")).toBe("archive");
+    expect(sectionFor("/organization")).toBe("organization");
     expect(sectionFor("/projects")).toBe("projects");
     expect(sectionFor("/parts")).toBe("parts");
     expect(sectionFor("/categories")).toBe("categories");
@@ -154,5 +161,51 @@ describe("sectionFor", () => {
     ]) {
       expect(sectionFor(item.href)).toBe(item.id);
     }
+  });
+});
+
+describe("pathAfterBandSwitch", () => {
+  const admin = capabilitiesFrom(["Admin"]);
+  const musikant = capabilitiesFrom(["Musikant"]);
+
+  it("stays on a page the new band's roles reach", () => {
+    expect(pathAfterBandSwitch("/user/edit/abc", admin, false)).toBeNull();
+    expect(pathAfterBandSwitch("/roster", musikant, false)).toBeNull();
+    expect(pathAfterBandSwitch("/", musikant, false)).toBeNull();
+  });
+
+  it("leaves a project, which belongs to the band being left", () => {
+    expect(pathAfterBandSwitch("/project/abc", admin, false)).toBe("/");
+    expect(pathAfterBandSwitch("/project/abc/set/def", admin, false)).toBe("/");
+    expect(pathAfterBandSwitch("/project/edit/abc", admin, false)).toBe(
+      "/projects",
+    );
+    expect(pathAfterBandSwitch("/project/edit/abc", musikant, false)).toBe("/");
+  });
+
+  it("leaves another organization's set, part or user for its list", () => {
+    expect(pathAfterBandSwitch("/set/edit/abc", admin, true)).toBe("/archive");
+    expect(pathAfterBandSwitch("/part/edit/abc", admin, true)).toBe("/parts");
+    expect(pathAfterBandSwitch("/user/edit/abc", admin, true)).toBe("/users");
+    expect(pathAfterBandSwitch("/set/edit/abc", admin, false)).toBeNull();
+  });
+
+  it("goes to Hjem from a section the new band's roles don't reach", () => {
+    expect(pathAfterBandSwitch("/users", musikant, false)).toBe("/");
+    expect(pathAfterBandSwitch("/projects", musikant, false)).toBe("/");
+  });
+});
+
+describe("bandSwitchHref", () => {
+  it("keeps the page and what it carries, adding the band", () => {
+    expect(
+      bandSwitchHref(
+        { pathname: "/user/edit/abc", search: "?from=x%3D1" },
+        "b-1",
+      ),
+    ).toBe("/user/edit/abc?from=x%3D1&band=b-1");
+    expect(bandSwitchHref({ pathname: "/", search: "" }, "b-1")).toBe(
+      "/?band=b-1",
+    );
   });
 });

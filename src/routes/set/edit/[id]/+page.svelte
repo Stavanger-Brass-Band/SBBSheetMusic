@@ -30,6 +30,7 @@
     Sparkles,
   } from "@lucide/svelte";
   import { sheetMusic } from "$lib/api/sheetMusic";
+  import { auth } from "$lib/stores/auth.svelte";
   import { catalogData } from "$lib/api/client";
   import { parts as partsApi } from "$lib/api/parts";
   import { categories as categoriesApi } from "$lib/api/categories";
@@ -194,6 +195,9 @@
     const loaded = catalogData(await sheetMusic.getSetWithParts(id));
     if (loaded) set = loaded;
     else loadFailed = true;
+    // A link into another organization's library makes one of its bands
+    // active — see `auth.followOrganization`.
+    auth.followOrganization(loaded?.organizationId);
     const result = (await partsApi.list()) ?? [];
     result.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
     catalogParts = result;

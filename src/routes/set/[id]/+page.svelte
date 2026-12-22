@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import { Headphones, Lock } from "@lucide/svelte";
   import { sheetMusic } from "$lib/api/sheetMusic";
+  import { auth } from "$lib/stores/auth.svelte";
   import type { MusicSet } from "$lib/types";
   import {
     Badge,
@@ -35,6 +36,9 @@
     else if (loaded.status === "forbidden") forbidden = true;
     else loadFailed = true;
     loading = false;
+    // A link into another organization's library makes one of its bands
+    // active — see `auth.followOrganization`.
+    auth.followOrganization(set?.organizationId);
   }
 
   onMount(loadSet);

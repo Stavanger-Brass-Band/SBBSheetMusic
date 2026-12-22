@@ -45,6 +45,9 @@
     if (info.status === "ok") {
       info.data.sets = catalogData(sets) ?? [];
       project = info.data;
+      // A link into another of the user's bands makes that band active — see
+      // `auth.followBand`. The page then mounts afresh for it.
+      auth.followBand(project.bandId);
     } else {
       forbidden = info.status === "forbidden";
     }

@@ -66,7 +66,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Register a new user. User is created as inactive and must be activated by an admin. */
+        /**
+         * Register a new user in a band. The user is created as inactive with a `Musikant` membership in the band
+         *     given by `bandId`, and must be activated by an admin.
+         */
         post: {
             parameters: {
                 query: {
@@ -77,7 +80,7 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description Details about the new user */
+            /** @description Details about the new user, including the band they join */
             requestBody: {
                 content: {
                     "application/json": components["schemas"]["UserRequest"];
@@ -110,7 +113,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a user by ID or "me" for the current user. Admins can view any user; other users may only view themselves. */
+        /**
+         * Get a user by ID or "me" for the current user. Admins can view any user; other users may only view themselves.
+         * @description `roles` lists the user's roles as before. `memberships` lists the roles per organization, and per
+         *     band for band roles (`band` is `null` for organization-wide roles). Inactive organizations and bands
+         *     are omitted. When viewing another user, only memberships in organizations the caller is a member of are returned.
+         */
         get: {
             parameters: {
                 query: {
@@ -126,13 +134,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The user details, including assigned roles */
+                /** @description The user details, including assigned roles and memberships */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": unknown;
+                        "application/json": components["schemas"]["ApiUserDetail"];
                     };
                 };
             };
@@ -226,7 +234,6 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            /** @description The cancellation token for the upload operation. */
             requestBody: {
                 content: {
                     "multipart/form-data": {
@@ -406,6 +413,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/without-memberships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Users without any organization membership (#580). Platform admins only; they can then view, activate,
+         *     deactivate or delete these users through the regular `users/{id}` endpoints.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Users that belong to no organization */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiUserDetail"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/{id}/parts": {
         parameters: {
             query?: never;
@@ -414,10 +463,15 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replaces the parts assigned to a user's musician record. Admin only. */
+        /**
+         * Replaces the parts assigned to a user's musician record in a band, creating the record if missing. Admin in the
+         *     band's organization only. Parts must belong to the band's organization catalog.
+         */
         put: {
             parameters: {
                 query: {
+                    /** @description The band; falls back to the active band (`X-Band-Id` header, or the caller's only band) */
+                    bandId?: string;
                     /** @description The requested API version */
                     "api-version": "2.0";
                 };
@@ -547,7 +601,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Assign a role to a user. Admin only. */
+        /** Assign a role to a user at band or organization level. Admin in the target organization only. */
         put: {
             parameters: {
                 query: {
@@ -561,7 +615,10 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            /** @description The name of the role to assign */
+            /**
+             * @description The role to assign, with `bandId` for band roles (Musikant, Prosjektleder) or
+             *         `organizationId` for organization roles (Arkivleser, Noteansvarlig, Admin)
+             */
             requestBody: {
                 content: {
                     "application/json": components["schemas"]["AssignRoleRequest"];
@@ -598,10 +655,14 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a role from a user. Admin only. */
+        /** Remove a role from a user at band or organization level. Admin in the target organization only. */
         delete: {
             parameters: {
                 query: {
+                    /** @description The band, for band roles (Musikant, Prosjektleder) */
+                    bandId?: string;
+                    /** @description The organization, for organization roles (Arkivleser, Noteansvarlig, Admin) */
+                    organizationId?: string;
                     /** @description The requested API version */
                     "api-version": "2.0";
                 };
@@ -627,6 +688,57 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/memberships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add an existing account, by e-mail or user id (#581), as `Musikant` in a band of the caller's organization (#562), e.g. a
+         *     member of another organization. Admin in the band's organization only. Idempotent: an existing membership
+         *     returns 204 as well. Only the new membership is written; the response carries no data about the account or its
+         *     other memberships. An unknown user id also returns 204 and changes nothing, so ids cannot be probed (#517).
+         */
+        post: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description The account's e-mail or user id (exactly one) and the band it joins */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AddMemberRequest"];
+                    "text/json": components["schemas"]["AddMemberRequest"];
+                    "application/*+json": components["schemas"]["AddMemberRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -771,6 +883,197 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets a list of all available categories. OData filtering is supported, e.g. $filter=name eq 'march'. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                    /** @description Free text search across archive number, title, composer and arranger. */
+                    $search?: string;
+                    /** @description OData filter expression, for example "title eq 'Fanfare'" or "archiveNumber gt 100". */
+                    $filter?: string;
+                    /** @description Comma separated sort clauses on the format "field [asc|desc]", for example "composer asc,title desc". */
+                    $orderby?: string;
+                    /** @description Maximum number of rows to return. Must be at least 1. */
+                    $top?: number;
+                    /** @description Number of rows to skip before returning results. */
+                    $skip?: number;
+                    /** @description Comma separated list of related collections to include, for example "parts". */
+                    $expand?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A list of categories matching filter, or all categories. Empty list if no matching results */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiCategory"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Adds a new category.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
+         */
+        post: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Details about the new category */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CategoryRequest"];
+                    "text/json": components["schemas"]["CategoryRequest"];
+                    "application/*+json": components["schemas"]["CategoryRequest"];
+                };
+            };
+            responses: {
+                /** @description Details about the newly created category */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiCategory"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/categories/{categoryIdentifier}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets details about the category identified by categoryIdentifier. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description A value uniquely identifying the category. Either guid or name */
+                    categoryIdentifier: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The category matching the identifier */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiCategory"];
+                    };
+                };
+            };
+        };
+        /**
+         * Updates the category identified by categoryIdentifier.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
+         */
+        put: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description A value uniquely identifying the category. Either guid or name */
+                    categoryIdentifier: string;
+                };
+                cookie?: never;
+            };
+            /** @description Updated details for the category */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CategoryRequest"];
+                    "text/json": components["schemas"]["CategoryRequest"];
+                    "application/*+json": components["schemas"]["CategoryRequest"];
+                };
+            };
+            responses: {
+                /** @description The updated category */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiCategory"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Deletes the category identified by categoryIdentifier.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
+         */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description A value uniquely identifying the category. Either guid or name */
+                    categoryIdentifier: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sheetmusic/sets": {
         parameters: {
             query?: never;
@@ -779,8 +1082,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Gets complete list of sheet music sets, optionally expanding parts or projects, or the ones matching queryParams.Search.Search if provided.
-         *     Use ZipDownloadUrl for complete parts download and PartsUrl to list parts.
+         * Gets the archive list for every authenticated role, optionally expanding authorized parts or projects, or matching queryParams.Search.Search if provided.
+         *     Content access remains restricted; ZipDownloadUrl and PartsUrl are empty for sets the caller cannot access.
          */
         get: {
             parameters: {
@@ -1172,7 +1475,7 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description The request cancellation token. */
+            /** @description The set name and question for the agent. */
             requestBody: {
                 content: {
                     "application/json": components["schemas"]["SetAgentQuestionRequest"];
@@ -1467,7 +1770,7 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            /** @description Cancellation token for the upload operation. */
+            /** @description The file that has all parts. Needs to be a zip file. */
             requestBody: {
                 content: {
                     "multipart/form-data": {
@@ -1614,10 +1917,1136 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets a list of all projects. OData filtering is supported, e.g. $filter=name eq 'Christmas concert'. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                    /** @description Free text search across archive number, title, composer and arranger. */
+                    $search?: string;
+                    /** @description OData filter expression, for example "title eq 'Fanfare'" or "archiveNumber gt 100". */
+                    $filter?: string;
+                    /** @description Comma separated sort clauses on the format "field [asc|desc]", for example "composer asc,title desc". */
+                    $orderby?: string;
+                    /** @description Maximum number of rows to return. Must be at least 1. */
+                    $top?: number;
+                    /** @description Number of rows to skip before returning results. */
+                    $skip?: number;
+                    /** @description Comma separated list of related collections to include, for example "parts". */
+                    $expand?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A list of projects matching filter, or all projects. Empty list if no matching results */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApiProject"][];
+                        "application/json": components["schemas"]["ApiProject"][];
+                        "text/json": components["schemas"]["ApiProject"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Adds a new project.
+         *     Requires Prosjektleder in the project's band, or Noteansvarlig/Administrator in the band's organization.
+         */
+        post: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Details about the new project */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewProjectRequest"];
+                    "text/json": components["schemas"]["NewProjectRequest"];
+                    "application/*+json": components["schemas"]["NewProjectRequest"];
+                };
+            };
+            responses: {
+                /** @description Details about the newly created project */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApiProject"];
+                        "application/json": components["schemas"]["ApiProject"];
+                        "text/json": components["schemas"]["ApiProject"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{projectIdentifier}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets details about the project identified by projectIdentifier. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description A value uniquely identifying the project. Either guid or name */
+                    projectIdentifier: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The project matching the identifier */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApiProject"];
+                        "application/json": components["schemas"]["ApiProject"];
+                        "text/json": components["schemas"]["ApiProject"];
+                    };
+                };
+            };
+        };
+        /**
+         * Updates the project identified by projectIdentifier. PS! Provide all values, those not provided will be set to null.
+         *     Requires Prosjektleder in the project's band, or Noteansvarlig/Administrator in the band's organization.
+         */
+        put: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description A value uniquely identifying the project. Either guid or name */
+                    projectIdentifier: string;
+                };
+                cookie?: never;
+            };
+            /** @description Updated details for the project */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UpdateProjectRequest"];
+                    "text/json": components["schemas"]["UpdateProjectRequest"];
+                    "application/*+json": components["schemas"]["UpdateProjectRequest"];
+                };
+            };
+            responses: {
+                /** @description The updated project */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApiProject"];
+                        "application/json": components["schemas"]["ApiProject"];
+                        "text/json": components["schemas"]["ApiProject"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Deletes the project identified by projectIdentifier. */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description A value uniquely identifying the project. Either guid or name */
+                    projectIdentifier: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{projectIdentifier}/sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gets the sets assigned to the project identified by projectIdentifier. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description A value uniquely identifying the project. Either guid or name */
+                    projectIdentifier: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description List of sets assigned to the project */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApiSet"][];
+                        "application/json": components["schemas"]["ApiSet"][];
+                        "text/json": components["schemas"]["ApiSet"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Assigns the given sets to a project. The order of List&lt;string&gt; SetCollectionRequest.SetIdentifiers determines
+         *     the sort order of those sets - sets already assigned to the project are moved to match their position in the
+         *     list, so this endpoint also covers reordering the sets currently assigned to a project.
+         *     Requires Prosjektleder in the project's band, or Noteansvarlig/Administrator in the band's organization.
+         */
+        post: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description A value uniquely identifying the project. Either guid or name */
+                    projectIdentifier: string;
+                };
+                cookie?: never;
+            };
+            /** @description The identifiers (guid, archive number or title) of the sets to assign, in the desired order */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetCollectionRequest"];
+                    "text/json": components["schemas"]["SetCollectionRequest"];
+                    "application/*+json": components["schemas"]["SetCollectionRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApiSet"][];
+                        "application/json": components["schemas"]["ApiSet"][];
+                        "text/json": components["schemas"]["ApiSet"][];
+                    };
+                };
+            };
+        };
+        /**
+         * Removes the given sets from a project.
+         *     Requires Prosjektleder in the project's band, or Noteansvarlig/Administrator in the band's organization.
+         */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description A value uniquely identifying the project. Either guid or name */
+                    projectIdentifier: string;
+                };
+                cookie?: never;
+            };
+            /** @description The identifiers (guid, archive number or title) of the sets to unassign */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetCollectionRequest"];
+                    "text/json": components["schemas"]["SetCollectionRequest"];
+                    "application/*+json": components["schemas"]["SetCollectionRequest"];
+                };
+            };
+            responses: {
+                /** @description The updated list of sets assigned to the project */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": components["schemas"]["ApiSet"][];
+                        "application/json": components["schemas"]["ApiSet"][];
+                        "text/json": components["schemas"]["ApiSet"][];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/parts/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search for a part through the Part index.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The search term to use when searching */
+                    searchTerm?: string;
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The best match for the part */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiPart"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Rebuild the part index manually.
+         *     Whenever a change is done that requires rebuild, a rebuild is triggered.
+         *     This needn't be invoked unless you did some manual changes in the database.
+         *     Requires Administrator privileges.
+         */
+        post: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gets a list of all Parts. OData filtering is supported, e.g. $filter=name eq 'partitur'.
+         *     Use $expand=aliases to include the enabled aliases of each part.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                    /** @description Free text search across archive number, title, composer and arranger. */
+                    $search?: string;
+                    /** @description OData filter expression, for example "title eq 'Fanfare'" or "archiveNumber gt 100". */
+                    $filter?: string;
+                    /** @description Comma separated sort clauses on the format "field [asc|desc]", for example "composer asc,title desc". */
+                    $orderby?: string;
+                    /** @description Maximum number of rows to return. Must be at least 1. */
+                    $top?: number;
+                    /** @description Number of rows to skip before returning results. */
+                    $skip?: number;
+                    /** @description Comma separated list of related collections to include, for example "parts". */
+                    $expand?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A list of parts matching filter, or all parts. Empty list if no matching results */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiPart"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Add a new part.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
+         */
+        post: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Details about the new part */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PartRequest"];
+                    "text/json": components["schemas"]["PartRequest"];
+                    "application/*+json": components["schemas"]["PartRequest"];
+                };
+            };
+            responses: {
+                /** @description Details about the newly created part */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiPart"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/parts/{partIdentifier}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gets details about part identified by partIdentifier.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description Identifier (name, alias or Guid) of the part */
+                    partIdentifier: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Part information including list of aliases */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiPart"];
+                    };
+                };
+            };
+        };
+        /**
+         * Updates information about part identified by partIdentifier PS! Provide all values, those not provided will be set to null.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
+         */
+        put: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description Identifier (name, alias or Guid) of the part */
+                    partIdentifier: string;
+                };
+                cookie?: never;
+            };
+            /** @description Request body containing all properties */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PartRequest"];
+                    "text/json": components["schemas"]["PartRequest"];
+                    "application/*+json": components["schemas"]["PartRequest"];
+                };
+            };
+            responses: {
+                /** @description Updated part information including list of aliases */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiPart"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Deletes part identified by partIdentifier permanently.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
+         */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description Identifier (name, alias or Guid) of the part. Case insensitive for part names. */
+                    partIdentifier: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/parts/{partIdentifier}/aliases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adds alias to part identified by partIdentifier.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
+         */
+        post: {
+            parameters: {
+                query: {
+                    /** @description An alias the part is also known as */
+                    alias?: string;
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description Identifier (name, alias or Guid) of the part */
+                    partIdentifier: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Updated part information including list of aliases */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiPart"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/parts/{partIdentifier}/aliases/{alias}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete alias from part identified by partIdentifier.
+         *     Requires Noteansvarlig or Administrator in the resource's organization.
+         */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description Identifier (name, alias or Guid) of the part */
+                    partIdentifier: string;
+                    /** @description An alias the part is also known as */
+                    alias: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Updated part information including list of aliases */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiPart"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{organizationId}/bands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gets the bands in the organization, ordered by sort order. Inactive bands are included and flagged.
+         *     Requires membership in the organization.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description The organization id */
+                    organizationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The organization's bands */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiBand"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Creates a band in the organization. Requires Admin in the organization. */
+        post: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description The organization id */
+                    organizationId: string;
+                };
+                cookie?: never;
+            };
+            /** @description Details about the new band */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BandRequest"];
+                    "text/json": components["schemas"]["BandRequest"];
+                    "application/*+json": components["schemas"]["BandRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiBand"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{organizationId}/bands/{bandId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Updates name, short name, sort order and inactive flag of a band. Requires Admin in the organization. */
+        put: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description The organization id */
+                    organizationId: string;
+                    /** @description The band id */
+                    bandId: string;
+                };
+                cookie?: never;
+            };
+            /** @description Updated band details */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BandRequest"];
+                    "text/json": components["schemas"]["BandRequest"];
+                    "application/*+json": components["schemas"]["BandRequest"];
+                };
+            };
+            responses: {
+                /** @description The updated band */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiBand"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create an organization. Platform admin only. The caller does not become a member of the new organization. */
+        post: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateOrganizationRequest"];
+                    "text/json": components["schemas"]["CreateOrganizationRequest"];
+                    "application/*+json": components["schemas"]["CreateOrganizationRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiOrganization"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{organizationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the profile of an organization the caller is a member of. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    organizationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The organization */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiOrganization"];
+                    };
+                };
+            };
+        };
+        /** Update an organization's name and short name. Requires Admin in the organization. */
+        put: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    organizationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UpdateOrganizationRequest"];
+                    "text/json": components["schemas"]["UpdateOrganizationRequest"];
+                    "application/*+json": components["schemas"]["UpdateOrganizationRequest"];
+                };
+            };
+            responses: {
+                /** @description The updated organization */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiOrganization"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{organizationId}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the logo of an organization the caller is a member of. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    organizationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The logo image */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        /** Upload or replace an organization's logo (PNG, JPEG or WebP, at most 1 MB). Requires Admin in the organization. */
+        put: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    organizationId: string;
+                };
+                cookie?: never;
+            };
+            /** @description The logo image: PNG, JPEG or WebP, at most 1 MB. */
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        File?: components["schemas"]["IFormFile"];
+                    };
+                };
+            };
+            responses: {
+                /** @description The organization with its new logo URL */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiOrganization"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Remove an organization's logo. Requires Admin in the organization. */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    organizationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/by-slug/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public profile of an active organization by exact slug, for the login page. Anonymous and rate limited per
+         *     client IP. Returns only name, short name, slug and logo URL.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The public profile */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiPublicOrganization"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/by-slug/{slug}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Logo of an active organization by exact slug. Anonymous and rate limited per client IP. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Logo version from `logoUrl`; when it matches the current logo the response is cacheable indefinitely */
+                    v?: string;
+                    /** @description The requested API version */
+                    "api-version": "2.0";
+                };
+                header?: never;
+                path: {
+                    /** @description The organization's slug */
+                    slug: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The logo image */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AddMemberRequest: {
+            /** @description The e-mail address of an existing account. */
+            email?: null | string;
+            /**
+             * Format: uuid
+             * @description The id of an existing account (#581). Give either string? AddMemberRequest.Email or Guid? AddMemberRequest.UserId, not both.
+             */
+            userId?: null | string;
+            /**
+             * Format: uuid
+             * @description The band in the caller's organization the account joins as `Musikant`.
+             */
+            bandId?: null | string;
+        };
         ApiAccessTokens: {
             access_token?: string;
             refresh_token?: string;
@@ -1626,11 +3055,28 @@ export interface components {
             expires_in?: number | string;
             scope?: string;
         };
+        ApiBand: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            organizationId?: string;
+            name?: string;
+            shortName?: string;
+            /** Format: int32 */
+            sortOrder?: number | string;
+            inactive?: boolean;
+            allowSelfRegistration?: boolean;
+        };
         ApiCategory: {
             /** Format: uuid */
             id?: string;
             name?: null | string;
             inactive?: boolean;
+            /**
+             * Format: uuid
+             * @description Id of the owning organization. Only included in API v2 responses.
+             */
+            organizationId?: null | string;
         };
         /** @description The privacy-reduced musician information available to authenticated members. */
         ApiMusician: {
@@ -1640,13 +3086,24 @@ export interface components {
              */
             id?: string;
             /** @description The musician's display name. */
-            name?: null | string;
-            /** @description The current profile-picture version, when a picture exists. */
-            profilePicture?: components["schemas"]["ApiProfilePicture"];
+            name?: string;
+            profilePicture?: null | components["schemas"]["ApiProfilePicture"];
             /** @description The instrument parts assigned to the musician. */
-            parts?: null | components["schemas"]["ApiPart"][];
+            parts?: components["schemas"]["ApiPart"][];
             /** @description The roles assigned to the musician's user account. */
             roles: string[];
+        };
+        ApiOrganization: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            shortName?: string;
+            slug?: string;
+            /**
+             * @description Path of the current logo, relative to the API root, or `null` without a logo. Changes on every upload,
+             *     so it can be cached indefinitely.
+             */
+            logoUrl?: null | string;
         };
         ApiPart: {
             /** Format: uuid */
@@ -1656,8 +3113,14 @@ export interface components {
             sortOrder?: number | string;
             indexable?: boolean;
             alwaysDisplay?: boolean;
+            isScore?: boolean;
             instrumentGroup?: null | components["schemas"]["InstrumentGroup"];
             aliases?: string[];
+            /**
+             * Format: uuid
+             * @description Id of the owning organization. Only included in API v2 responses.
+             */
+            organizationId?: null | string;
         };
         /**
          * @description The password complexity policy enforced by ASP.NET Core Identity, so API consumers can render a
@@ -1680,6 +3143,21 @@ export interface components {
             /** Format: uuid */
             version: string;
         };
+        ApiProject: {
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            comments?: null | string;
+            /** Format: date-time */
+            startDate?: string;
+            /** Format: date-time */
+            endDate?: string;
+            /**
+             * Format: uuid
+             * @description Id of the owning band. Only included in API v2 responses.
+             */
+            bandId?: null | string;
+        };
         /** @description A project summary included in an expanded sheet music set. */
         ApiProjectSummary: {
             /**
@@ -1699,6 +3177,17 @@ export interface components {
              * @description Project end date.
              */
             endDate?: string;
+        };
+        /** @description Public organization profile for the login page (#518). Deliberately exposes nothing beyond these fields. */
+        ApiPublicOrganization: {
+            name?: string;
+            shortName?: string;
+            slug?: string;
+            /**
+             * @description Anonymous logo path, relative to the API root, or `null` without a logo. Changes on every upload, so it
+             *     can be cached indefinitely.
+             */
+            logoUrl?: null | string;
         };
         ApiSet: {
             /**
@@ -1732,6 +3221,11 @@ export interface components {
             projects?: null | components["schemas"]["ApiProjectSummary"][];
             /** @description The categories assigned to this set */
             categories?: components["schemas"]["ApiCategory"][];
+            /**
+             * Format: uuid
+             * @description Id of the owning organization. Only included in API v2 responses.
+             */
+            organizationId?: null | string;
         };
         ApiSetAgentResponse: {
             answer: null | string;
@@ -1748,6 +3242,36 @@ export interface components {
             pdfDownloadUrl?: null | string;
             deletePartUrl?: null | string;
         };
+        /** @description Identifies an organization or a band. */
+        ApiTenantReference: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            shortName: string;
+        };
+        ApiUserDetail: {
+            roles?: string[];
+            parts?: components["schemas"]["ApiPart"][];
+            /**
+             * @description The user's roles grouped per organization, and per band for band roles (`band` is `null` for
+             *     organization-wide roles). When viewing another user, only organizations the caller is a member of are included.
+             */
+            memberships?: null | components["schemas"]["ApiUserMembership"][];
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            email?: string;
+            inactive?: boolean;
+            profilePicture?: null | components["schemas"]["ApiProfilePicture"];
+            /** Format: date-time */
+            lastLoginAt?: null | string;
+        };
+        /** @description The roles a user holds in one organization, or in one band of that organization. */
+        ApiUserMembership: {
+            organization: components["schemas"]["ApiTenantReference"];
+            band: null | components["schemas"]["ApiTenantReference"];
+            roles: string[];
+        };
         AssignCategoryRequest: {
             /** @description Identifier (guid or name) of the category to assign */
             categoryIdentifier?: string;
@@ -1759,10 +3283,42 @@ export interface components {
         AssignRoleRequest: {
             /** @description The name of the role to assign. Must be one of `Admin`, `Noteansvarlig`, `Musikant`, `Arkivleser` or `Prosjektleder`. */
             roleName?: string;
+            /**
+             * Format: uuid
+             * @description The band the role applies to. Required for band roles (`Musikant`, `Prosjektleder`); must be omitted otherwise.
+             */
+            bandId?: null | string;
+            /**
+             * Format: uuid
+             * @description The organization the role applies to. Required for organization roles (`Arkivleser`, `Noteansvarlig`,
+             *     `Admin`); must be omitted otherwise.
+             */
+            organizationId?: null | string;
+        };
+        BandRequest: {
+            name: string;
+            shortName: string;
+            /** Format: int32 */
+            sortOrder?: number | string;
+            inactive?: boolean;
+            /** @description Whether anonymous self-registration may join this band. Defaults to false. */
+            allowSelfRegistration?: boolean;
+        };
+        CategoryRequest: {
+            name?: string;
+            inactive?: null | boolean;
         };
         ChangePartRequest: {
             /** @description Identifier (guid or name) of the part that replaces the current assignment. */
             partIdentifier?: string;
+        };
+        CreateOrganizationRequest: {
+            /** @description The organization's full name, e.g. "Stavanger Brass Band". */
+            name?: string;
+            /** @description The organization's short name, e.g. "SBB". */
+            shortName?: string;
+            /** @description Unique, URL-friendly identifier: lowercase letters, digits and hyphens, e.g. "sbb". */
+            slug?: string;
         };
         ExpressionType: number;
         ForgotPasswordRequest: {
@@ -1772,6 +3328,14 @@ export interface components {
         IFormFile: string;
         /** @enum {unknown} */
         InstrumentGroup: "Kornett" | "Horn og flygelhorn" | "Euphonium og baryton" | "Tromboner" | "Tuba" | "Slagverk" | null;
+        NewProjectRequest: {
+            name?: string;
+            /** Format: date-time */
+            startDate?: string;
+            /** Format: date-time */
+            endDate?: string;
+            comments?: null | string;
+        };
         ODataExpression: {
             type?: components["schemas"]["ExpressionType"];
         };
@@ -1792,6 +3356,15 @@ export interface components {
             hasSearch?: boolean;
             isEmpty?: boolean;
         };
+        PartRequest: {
+            name?: string;
+            /** Format: int32 */
+            sortOrder?: number | string;
+            indexable?: null | boolean;
+            alwaysDisplay?: null | boolean;
+            isScore?: null | boolean;
+            instrumentGroup?: null | components["schemas"]["InstrumentGroup"];
+        };
         ResetPasswordRequest: {
             email?: string;
             token?: string;
@@ -1800,6 +3373,9 @@ export interface components {
         SetAgentQuestionRequest: {
             setName?: string;
             question?: string;
+        };
+        SetCollectionRequest: {
+            setIdentifiers?: string[];
         };
         SetRequest: {
             /** Format: int32 */
@@ -1813,6 +3389,20 @@ export interface components {
             borrowedFrom?: null | string;
         };
         SortDirection: number;
+        UpdateOrganizationRequest: {
+            /** @description The organization's full name, e.g. "Stavanger Brass Band". */
+            name?: string;
+            /** @description The organization's short name, e.g. "SBB". */
+            shortName?: string;
+        };
+        UpdateProjectRequest: {
+            name?: string;
+            comments?: null | string;
+            /** Format: date-time */
+            startDate?: string;
+            /** Format: date-time */
+            endDate?: string;
+        };
         UpdateUserRequest: {
             name?: string;
             email?: string;
@@ -1824,6 +3414,12 @@ export interface components {
             name?: string;
             email?: string;
             password?: string;
+            /**
+             * Format: uuid
+             * @description The band the new user joins. Required: the user is created with a `Musikant` membership in this band, so
+             *     no user exists without an affiliation.
+             */
+            bandId?: null | string;
         };
     };
     responses: never;

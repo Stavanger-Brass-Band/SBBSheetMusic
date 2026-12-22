@@ -5,6 +5,7 @@
   import { Mail, Lock, Check, ArrowRight, Info } from "@lucide/svelte";
   import { Modal } from "flowbite-svelte";
   import { auth } from "$lib/stores/auth.svelte";
+  import { organization } from "$lib/stores/organization.svelte";
   import {
     REDIRECT_PARAM,
     SESSION_EXPIRED_PARAM,
@@ -91,12 +92,13 @@
     <div class="brand__top">
       <img
         class="brand__logo"
-        src="/img/logo.jpg"
-        alt="Stavanger Brass Band"
+        src={organization.profile.logoSrc}
+        alt={organization.profile.name}
         width="64"
         height="64"
       />
-      <span class="brand__org">Notearkiv<b>Stavanger Brass Band</b></span>
+      <span class="brand__org">Notearkiv<b>{organization.profile.name}</b></span
+      >
     </div>
 
     <div class="brand__center">
@@ -107,7 +109,7 @@
       </p>
     </div>
 
-    <div class="brand__foot"><span>© Stavanger Brass Band</span></div>
+    <div class="brand__foot"><span>© {organization.profile.name}</span></div>
   </section>
 
   <!-- Form panel -->

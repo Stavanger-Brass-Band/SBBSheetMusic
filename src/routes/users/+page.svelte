@@ -3,7 +3,8 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { Modal, Select } from "flowbite-svelte";
-  import { Plus, SearchX, Check, UsersRound } from "@lucide/svelte";
+  import { Plus, SearchX, Check, UsersRound, UserPlus } from "@lucide/svelte";
+  import { Label, Input as FlowbiteInput } from "flowbite-svelte";
   import { users as usersApi } from "$lib/api/users";
   import { parts as partsApi } from "$lib/api/parts";
   import {
@@ -12,6 +13,8 @@
     type PasswordRuleKey,
   } from "$lib/password";
   import { passwordPolicy } from "$lib/stores/passwordPolicy.svelte";
+  import { activeBand } from "$lib/stores/activeBand.svelte";
+  import { membershipsOf } from "$lib/utils/activeBand";
   import { ROLES } from "$lib/roles";
   import { formatDateTime } from "$lib/utils/date";
   import { replaceListUrl } from "$lib/utils/listNavigation";
@@ -46,6 +49,7 @@
     UserAvatar,
   } from "$lib/components/ui";
   import UserModalBody from "$lib/components/UserModalBody.svelte";
+  import BandSelect from "$lib/components/BandSelect.svelte";
 
   // The three filters as dropdown options. Each one's first entry is the "no
   // filter" choice rather than a separate reset: not narrowing is one of the
@@ -212,6 +216,65 @@
   }
 
   /**
+   * The bands a person can be added to from here: the active band's
+   * organization's, which is where this admin administers. Asked for only when
+   * there is more than one — otherwise the band is a given.
+   */
+  let joinableBands = $derived(
+    activeBand.active
+      ? activeBand.bandsOf(activeBand.active.organization.id)
+      : [],
+  );
+  let asksForBand = $derived(joinableBands.length > 1);
+  // The band a new or added person joins. Starts as the active band each time a
+  // dialog opens.
+  let joinBandId = $state("");
+
+  /**
+   * The bands a user is in, for the Korps column — shown only when there is more
+   * than one band to be in. Empty from an API that predates bands.
+   */
+  function bandNames(user: User): string[] {
+    return (membershipsOf(user) ?? [])
+      .map((membership) => membership.band?.name)
+      .filter((name): name is string => !!name);
+  }
+
+  // Adding an account that already exists — someone signed up through another
+  // band, or left with none. They join as a Musikant.
+  let addOpen = $state(false);
+  let addEmail = $state("");
+  let isAdding = $state(false);
+  let addError = $state("");
+
+  function openAdd() {
+    addEmail = "";
+    addError = "";
+    joinBandId = activeBand.id ?? "";
+    addOpen = true;
+  }
+
+  async function addExisting() {
+    const email = addEmail.trim();
+    if (!email || !joinBandId) return;
+    isAdding = true;
+    addError = "";
+    const response = await usersApi
+      .addMember({ email, bandId: joinBandId })
+      .catch(() => null);
+    isAdding = false;
+    if (response?.ok) {
+      addOpen = false;
+      await loadUsers();
+      return;
+    }
+    addError =
+      response?.status === 404
+        ? "Fant ingen konto med den e-postadressen. Bruk «Legg til bruker» for å opprette en."
+        : "Kunne ikke legge til brukeren. Prøv igjen.";
+  }
+
+  /**
    * The sections a user sits in, for the chip list. The column shows these
    * rather than the individual stemmer: a section is what decides which notes a
    * member is shown, it is what the filter above narrows by, and six values read
@@ -266,6 +329,7 @@
 
   function openCreate() {
     form = emptyForm();
+    joinBandId = activeBand.id ?? "";
     errorMessage = "";
     rejectedPasswordRules = [];
     isOpen = true;
@@ -281,6 +345,7 @@
       name: form.name.trim(),
       email,
       password: form.password,
+      bandId: joinBandId || undefined,
     });
     isSaving = false;
     if (response.ok) {
@@ -347,9 +412,17 @@
 
 <div class="sbb-list-head">
   <h1 class="sbb-h1">Brukere</h1>
-  <Button class="create-btn" onclick={openCreate}>
-    <Plus size={17} /> Legg til bruker
-  </Button>
+  <div class="head-actions">
+    <!-- Only an API that knows bands can add an existing account to one. -->
+    {#if activeBand.active}
+      <Button variant="secondary" onclick={openAdd}>
+        <UserPlus size={17} /> Legg til eksisterende
+      </Button>
+    {/if}
+    <Button class="create-btn" onclick={openCreate}>
+      <Plus size={17} /> Legg til bruker
+    </Button>
+  </div>
 </div>
 
 <!--
@@ -438,6 +511,9 @@
             {sort}
             onsort={changeSort}
           />
+          {#if activeBand.hasSeveral}
+            <th class="c-bands">Korps</th>
+          {/if}
           <SortableTableHeader
             field="group"
             label="Gruppe"
@@ -478,6 +554,9 @@
               </div>
             </td>
             <td class="c-roles">{@render chipList(user.roles)}</td>
+            {#if activeBand.hasSeveral}
+              <td class="c-bands">{@render chipList(bandNames(user))}</td>
+            {/if}
             <td class="c-group">{@render chipList(groupNames(user))}</td>
             <td class="c-last-login">{@render lastLogin(user)}</td>
             <td class="c-status">{@render statusBadge(user)}</td>
@@ -510,6 +589,9 @@
                the card has no column headers, so chips both wrap badly at this
                width and leave the two lists indistinguishable. -->
           {@render metaLine("Roller", user.roles ?? [])}
+          {#if activeBand.hasSeveral}
+            {@render metaLine("Korps", bandNames(user))}
+          {/if}
           {@render metaLine("Gruppe", groupNames(user))}
           {@render metaLine(
             "Sist innlogget",
@@ -524,6 +606,15 @@
 
 <Modal title="Legg til bruker" bind:open={isOpen} size="md">
   <UserModalBody {form} isEditing={false} {rejectedPasswordRules} />
+  {#if asksForBand}
+    <div class="band-field">
+      <BandSelect
+        id="newUserBand"
+        bands={joinableBands}
+        bind:value={joinBandId}
+      />
+    </div>
+  {/if}
   {#if errorMessage}
     <p class="error-message">{errorMessage}</p>
   {/if}
@@ -535,7 +626,69 @@
   {/snippet}
 </Modal>
 
+<Modal title="Legg til eksisterende bruker" bind:open={addOpen} size="sm">
+  <p class="dialog-lead">
+    For noen som allerede har en konto, for eksempel fra et annet korps. De
+    legges til som Musikant.
+  </p>
+  <div class="add-fields">
+    <div>
+      <Label for="existingUserEmail" class="mb-2">E-post</Label>
+      <FlowbiteInput
+        id="existingUserEmail"
+        type="email"
+        value={addEmail}
+        oninput={(event) =>
+          (addEmail = (event.currentTarget as HTMLInputElement).value)}
+      />
+    </div>
+    {#if asksForBand}
+      <BandSelect
+        id="existingUserBand"
+        bands={joinableBands}
+        bind:value={joinBandId}
+      />
+    {/if}
+  </div>
+  {#if addError}
+    <p class="error-message">{addError}</p>
+  {/if}
+  {#snippet footer()}
+    <Button variant="ghost" onclick={() => (addOpen = false)}>Lukk</Button>
+    <Button
+      loading={isAdding}
+      disabled={!addEmail.trim() || !joinBandId}
+      onclick={addExisting}
+    >
+      <Check size={16} /> Legg til
+    </Button>
+  {/snippet}
+</Modal>
+
 <style>
+  .head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .band-field {
+    margin-top: 16px;
+  }
+  .dialog-lead {
+    margin: 0 0 16px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .add-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .c-bands {
+    width: 14%;
+  }
+
   /* Search and the three filters share one row on a wide screen and stack on a
      narrow one. The search field keeps the space left over, so the filters stay
      the width their longest option needs. */

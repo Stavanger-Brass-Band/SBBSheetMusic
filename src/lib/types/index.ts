@@ -1,14 +1,14 @@
-import type { components as V1 } from "$lib/api/schema.v1";
 import type { components as V2 } from "$lib/api/schema.v2";
 
 /**
  * App-facing type aliases over the OpenAPI-generated schemas.
  * Regenerate the schemas with `npm run api:gen` when the backend changes.
  *
- * Sheetmusic-set, user and auth types come from the v2.0 document; projects,
- * parts and categories from v1.0. Where the document leaves a response body
- * undefined, a minimal supplementary interface is authored below from observed
- * usage.
+ * Every type comes from the v2.0 document: parts, projects and categories moved
+ * there from v1.0 when they gained the organization or band that owns them
+ * (`organizationId`, `bandId`). v1.0 stays generated for reference but nothing
+ * calls it. Where the document leaves a response body undefined, a minimal
+ * supplementary interface is authored below from observed usage.
  *
  * The documents declare every `int32` as `["integer","string"]` — a
  * `JsonNumberHandling.AllowReadingFromString` artifact of .NET's schema
@@ -34,10 +34,10 @@ export type ChangePartRequest = V2["schemas"]["ChangePartRequest"];
  */
 export type ProjectSummary = V2["schemas"]["ApiProjectSummary"];
 
-// --- Categories (catalog on v1.0, set assignment on v2.0) ---
-export type Category = V1["schemas"]["ApiCategory"];
-export type CategoryRequest = V1["schemas"]["CategoryRequest"];
-export type AssignCategoryRequest = V1["schemas"]["AssignCategoryRequest"];
+// --- Categories (v2.0) ---
+export type Category = V2["schemas"]["ApiCategory"];
+export type CategoryRequest = V2["schemas"]["CategoryRequest"];
+export type AssignCategoryRequest = V2["schemas"]["AssignCategoryRequest"];
 
 /** UI-only working model for the category create/edit form. */
 export interface CategoryForm {
@@ -45,11 +45,11 @@ export interface CategoryForm {
   active: boolean;
 }
 
-// --- Parts catalog (v1.0) ---
-export type Part = Omit<V1["schemas"]["ApiPart"], "sortOrder"> & {
+// --- Parts catalog (v2.0) ---
+export type Part = Omit<V2["schemas"]["ApiPart"], "sortOrder"> & {
   sortOrder?: number;
 };
-export type PartRequest = Omit<V1["schemas"]["PartRequest"], "sortOrder"> & {
+export type PartRequest = Omit<V2["schemas"]["PartRequest"], "sortOrder"> & {
   sortOrder?: number;
 };
 
@@ -59,7 +59,7 @@ export type PartRequest = Omit<V1["schemas"]["PartRequest"], "sortOrder"> & {
  * musicians get grouped wherever they're presented. `INSTRUMENT_GROUPS` lists
  * them in the standard brass band section order, which drives the picker.
  */
-export type InstrumentGroup = NonNullable<V1["schemas"]["InstrumentGroup"]>;
+export type InstrumentGroup = NonNullable<V2["schemas"]["InstrumentGroup"]>;
 export const INSTRUMENT_GROUPS: readonly InstrumentGroup[] = [
   "Kornett",
   "Horn og flygelhorn",
@@ -84,17 +84,17 @@ export interface PartForm {
   instrumentGroup: InstrumentGroup | "";
 }
 
-// --- Projects (v1.0) ---
-export type NewProjectRequest = V1["schemas"]["NewProjectRequest"];
-export type UpdateProjectRequest = V1["schemas"]["UpdateProjectRequest"];
-export type SetCollectionRequest = V1["schemas"]["SetCollectionRequest"];
+// --- Projects (v2.0) ---
+export type NewProjectRequest = V2["schemas"]["NewProjectRequest"];
+export type UpdateProjectRequest = V2["schemas"]["UpdateProjectRequest"];
+export type SetCollectionRequest = V2["schemas"]["SetCollectionRequest"];
 
 /**
  * `sets` is composed client-side: `ApiProject` carries the project's own fields
  * only, so the pages that need its music sets fetch `/projects/{id}/sets` and
  * attach the result here.
  */
-export type Project = V1["schemas"]["ApiProject"] & {
+export type Project = V2["schemas"]["ApiProject"] & {
   sets?: MusicSet[];
 };
 
@@ -109,6 +109,45 @@ export interface SetProjectUsage {
   name: string;
   startDate?: string;
   endDate?: string;
+}
+
+// --- Organizations and bands (v2.0) ---
+// An organization owns the sheet-music library (sets, the part catalogue,
+// categories); a band ("korps" in the UI) owns projects and its roster. A user
+// belongs to either through memberships, each carrying the roles held there.
+
+/** An organization or band as a membership names it: id and both names. */
+export type TenantReference = V2["schemas"]["ApiTenantReference"];
+
+/**
+ * The roles a user holds in one organization (`band: null` — Arkivleser,
+ * Noteansvarlig, Admin) or in one of its bands (Musikant, Prosjektleder).
+ */
+export type Membership = V2["schemas"]["ApiUserMembership"];
+
+export type Band = Omit<V2["schemas"]["ApiBand"], "sortOrder"> & {
+  sortOrder?: number;
+};
+export type BandRequest = Omit<V2["schemas"]["BandRequest"], "sortOrder"> & {
+  sortOrder?: number;
+};
+export type Organization = V2["schemas"]["ApiOrganization"];
+/** What anyone may read about an organization, signed in or not. */
+export type PublicOrganization = V2["schemas"]["ApiPublicOrganization"];
+export type UpdateOrganizationRequest =
+  V2["schemas"]["UpdateOrganizationRequest"];
+/** Adds an existing account to a band, by e-mail or by user id. */
+export type AddMemberRequest = V2["schemas"]["AddMemberRequest"];
+
+/**
+ * A band the signed-in user can work in, with the organization it belongs to —
+ * one option of the band picker, and what the active band is.
+ */
+export interface BandChoice {
+  id: string;
+  name: string;
+  shortName: string;
+  organization: TenantReference;
 }
 
 // --- Users (v2.0) ---
@@ -154,9 +193,8 @@ export type PasswordRequirements = Omit<
  *
  * `parts` is the user's assigned parts, carried by both the collection and the
  * single-user read, ordered by the part's `sortOrder`. The API serves them as the
- * very same view model as the parts catalogue, so the v1 `Part` alias above types
- * them even though the rest of this shape is v2 — the v2 document leaves these
- * responses undefined, so it declares no part schema of its own to alias.
+ * very same view model as the parts catalogue, so the `Part` alias above types
+ * them — it is where the widened `sortOrder` is pinned back to a number.
  *
  * `profilePicture` is the version of the picture the user has, or `null` for a
  * user with none — the collection carries it, so a list knows whose picture to
@@ -169,6 +207,11 @@ export type PasswordRequirements = Omit<
  * `lastLoginAt` is an ISO instant, `null` for a user who has never signed in. It
  * is the server's own record of the account and read-only here — never sent back
  * as part of an update.
+ *
+ * `memberships` is where the user's roles live per organization and band;
+ * `roles` is the same roles flattened, with no word on where each one applies.
+ * An API that predates organizations leaves `memberships` out altogether, which
+ * is how the app tells it apart — see `membershipsOf`.
  */
 export interface User {
   id: string;
@@ -176,6 +219,7 @@ export interface User {
   email: string | null;
   inactive: boolean;
   roles?: string[] | null;
+  memberships?: Membership[] | null;
   parts?: Part[] | null;
   profilePicture?: ProfilePicture | null;
   lastLoginAt?: string | null;
@@ -194,7 +238,7 @@ export interface User {
  * `parts` carries the musician's stemmer fully filled in, `instrumentGroup` and
  * `sortOrder` included, which is what lets the roster group and order them
  * without reading the parts catalogue — an ordinary Musikant has no access to
- * that. They are typed as the v1 `Part` alias for the same reason `User.parts`
+ * that. They are typed as the `Part` alias for the same reason `User.parts`
  * is: both endpoints serve the catalogue's own view model, and the alias is
  * where the widened `sortOrder` is pinned back to a number.
  */

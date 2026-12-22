@@ -30,6 +30,26 @@ export type Role = (typeof ROLES)[number];
 export const ADMIN_ROLE: Role = "Admin";
 
 /**
+ * Roles held in a band: they are about that band's projects. Every other role is
+ * held in the organization, since it is about the library the organization owns.
+ * The API refuses a band role without a band and an organization role without an
+ * organization, so this split decides what a role write has to name.
+ */
+export const BAND_ROLES: readonly Role[] = ["Musikant", "Prosjektleder"];
+
+/** The roles held in the organization rather than in one of its bands. */
+export const ORGANIZATION_ROLES: readonly Role[] = ROLES.filter(
+  (role) => !BAND_ROLES.includes(role),
+);
+
+/**
+ * Organization roles that reach every band of the organization, not only its
+ * library — the API lets a Noteansvarlig or Admin run any band's projects.
+ * Arkivleser stays with the library.
+ */
+export const EVERY_BAND_ROLES: readonly Role[] = ["Noteansvarlig", "Admin"];
+
+/**
  * Roles allowed to manage the music catalogue — create/update/delete of sets,
  * parts and categories. Mirrors the backend's `ManageMusic` policy.
  */

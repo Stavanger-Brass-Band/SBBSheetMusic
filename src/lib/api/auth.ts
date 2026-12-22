@@ -1,5 +1,12 @@
 import { PUBLIC_API_BASE_URL } from "$env/static/public";
-import type { AccessTokens, InstrumentGroup, User } from "$lib/types";
+import type {
+  AccessTokens,
+  Band,
+  InstrumentGroup,
+  Membership,
+  User,
+} from "$lib/types";
+import { membershipsOf } from "$lib/utils/activeBand";
 import { profilePictureVersion } from "$lib/utils/profilePicture";
 import type { ApiVersion } from "./client";
 
@@ -98,6 +105,11 @@ export type MeResult =
        */
       id: string | null;
       roles: string[];
+      /**
+       * Where those roles are held, per organization and band — `null` from an
+       * API that predates organizations (see `membershipsOf`).
+       */
+      memberships: Membership[] | null;
       /** Ids of the parts the user plays — see `auth.assignedPartIds`. */
       partIds: string[];
       /** The instrument groups those parts belong to — see `auth.instrumentGroups`. */
@@ -139,6 +151,7 @@ export async function fetchMe(token: string): Promise<MeResult> {
       status: "ok",
       id: user.id ?? null,
       roles: user.roles ?? [],
+      memberships: membershipsOf(user),
       partIds: (user.parts ?? [])
         .map((part) => part.id)
         .filter((id): id is string => !!id),
@@ -161,4 +174,26 @@ export async function fetchMe(token: string): Promise<MeResult> {
     // non-JSON body is possible — it tells us nothing about the roles held.
     return { status: "failed" };
   }
+}
+
+/**
+ * The bands of one organization, or `null` if they couldn't be read. Only
+ * someone whose role reaches every band of the organization needs this — their
+ * memberships don't name the bands (see `organizationsReachingEveryBand`).
+ *
+ * Bare fetch for the same reason as `fetchMe`: it is part of finding out who
+ * signed in, which the auth store does, and the shared client imports that store.
+ */
+export async function fetchOrganizationBands(
+  token: string,
+  organizationId: string,
+): Promise<Band[] | null> {
+  const res = await fetch(
+    `${PUBLIC_API_BASE_URL}/organizations/${encodeURIComponent(organizationId)}/bands?api-version=${VERSION}`,
+    {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    },
+  ).catch(() => null);
+  if (!res?.ok) return null;
+  return (await res.json().catch(() => null)) as Band[] | null;
 }

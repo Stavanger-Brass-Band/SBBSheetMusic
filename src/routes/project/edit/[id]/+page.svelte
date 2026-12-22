@@ -23,6 +23,7 @@
     CircleCheck,
   } from "@lucide/svelte";
   import { projects as projectsApi } from "$lib/api/projects";
+  import { auth } from "$lib/stores/auth.svelte";
   import { sheetMusic } from "$lib/api/sheetMusic";
   import { catalogData } from "$lib/api/client";
   import { toApiDate } from "$lib/utils/date";
@@ -111,6 +112,9 @@
     const loaded = catalogData(info);
     if (loaded) project = loaded;
     else loadFailed = true;
+    // A link into another of the user's bands makes that band active — see
+    // `auth.followBand`. The page then mounts afresh for it.
+    auth.followBand(loaded?.bandId);
     sets = catalogData(projectSets) ?? [];
     loading = false;
   }

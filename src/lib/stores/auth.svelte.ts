@@ -2,12 +2,21 @@ import { browser } from "$app/environment";
 import { goto } from "$app/navigation";
 import {
   fetchMe,
+  fetchOrganizationBands,
   refreshTokens,
   requestToken,
   type MeResult,
   type TokenResponse,
 } from "$lib/api/auth";
-import { capabilitiesFrom } from "$lib/roles";
+import { capabilitiesFrom, type Capabilities } from "$lib/roles";
+import { activeBand } from "$lib/stores/activeBand.svelte";
+import type { BandChoice, Membership } from "$lib/types";
+import {
+  bandChoicesFrom,
+  effectiveRoles,
+  organizationsReachingEveryBand,
+  type OrganizationBands,
+} from "$lib/utils/activeBand";
 import { LOGIN_PATH, loginUrl } from "$lib/utils/loginRedirect";
 
 const ACCESS_TOKEN_KEY = "access_token";
@@ -23,6 +32,7 @@ const EMAIL_KEY = "email";
 const PROFILE_PICTURE_VERSION_KEY = "profilePictureVersion";
 const ASSIGNED_PART_IDS_KEY = "assignedPartIds";
 const INSTRUMENT_GROUPS_KEY = "instrumentGroups";
+const MEMBERSHIPS_KEY = "memberships";
 const LAST_USER_NAME_KEY = "lastUserName";
 
 /**
@@ -39,6 +49,27 @@ function storedStringList(key: string): string[] {
       : [];
   } catch {
     return [];
+  }
+}
+
+/**
+ * The cached memberships, or `null` when none are stored — which is also what an
+ * API that predates organizations leaves behind. A list whose entries don't
+ * carry an organization is treated as absent rather than trusted.
+ */
+function storedMemberships(): Membership[] | null {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(MEMBERSHIPS_KEY) ?? "");
+    return Array.isArray(parsed) &&
+      parsed.every(
+        (membership) =>
+          typeof membership?.organization?.id === "string" &&
+          Array.isArray(membership?.roles),
+      )
+      ? (parsed as Membership[])
+      : null;
+  } catch {
+    return null;
   }
 }
 
@@ -94,6 +125,11 @@ class AuthState {
   // the user's name, since a section is the thing that explains which notes they
   // are shown. Display-only for the same reason as the ids above.
   #instrumentGroups = $state<string[]>([]);
+  // Where the user's roles are held, per organization and band — what the
+  // flags above are worked out from for the active band, and again whenever it
+  // changes. `null` from an API that predates organizations, whose flat role
+  // list decides on its own.
+  #memberships = $state<Membership[] | null>(null);
   // One in-flight refresh shared by every 401 that races for it — the grant
   // rotates the refresh token, so a second concurrent call would spend an
   // already-consumed token and fail.
@@ -124,6 +160,7 @@ class AuthState {
       );
       this.#assignedPartIds = storedStringList(ASSIGNED_PART_IDS_KEY);
       this.#instrumentGroups = storedStringList(INSTRUMENT_GROUPS_KEY);
+      this.#memberships = storedMemberships();
     }
   }
 
@@ -194,6 +231,59 @@ class AuthState {
    */
   get instrumentGroups(): string[] {
     return this.#instrumentGroups;
+  }
+
+  /**
+   * The signed-in user's memberships, or `null` from an API that predates
+   * organizations — in which case there are no bands to choose between either.
+   */
+  get memberships(): Membership[] | null {
+    return this.#memberships;
+  }
+
+  /**
+   * What the user may do once `band` is active, without making it active — for
+   * deciding where a band switch should land before it happens.
+   */
+  capabilitiesIn(band: BandChoice): Capabilities {
+    return capabilitiesFrom(effectiveRoles(this.#memberships, band, []));
+  }
+
+  /**
+   * Makes `bandId` the active band and recounts the role flags for it. Answers
+   * whether it switched: a band the user can't work in is refused, and choosing
+   * the band already active changes nothing.
+   */
+  switchBand(bandId: string): boolean {
+    if (bandId === activeBand.id || !activeBand.select(bandId)) return false;
+    this.#applyCapabilities(
+      effectiveRoles(this.#memberships, activeBand.active, []),
+    );
+    return true;
+  }
+
+  /**
+   * Follows a link into another of the user's bands: a project belongs to one
+   * band, so opening it from a shared link or a search makes that band active.
+   * A band they can't work in is left alone — the API refuses the project then.
+   */
+  followBand(bandId: string | null | undefined): boolean {
+    return bandId ? this.switchBand(bandId) : false;
+  }
+
+  /**
+   * The same for a set, part or category, which belong to an organization
+   * rather than a band: when it is another organization's, its first band the
+   * user can work in becomes active.
+   */
+  followOrganization(organizationId: string | null | undefined): boolean {
+    if (
+      !organizationId ||
+      activeBand.active?.organization.id === organizationId
+    )
+      return false;
+    const band = activeBand.bandsOf(organizationId)[0];
+    return band ? this.switchBand(band.id) : false;
   }
 
   /**
@@ -310,6 +400,7 @@ class AuthState {
     }
 
     if (result.status === "ok") {
+      await this.#loadBands(result.memberships, this.accessToken);
       this.#applyMe(result);
       return;
     }
@@ -319,26 +410,46 @@ class AuthState {
     if (result.status === "unauthorized") this.endExpiredSession();
   }
 
+  /**
+   * Settles the bands on offer and the active one. Bands reached through an
+   * organization role aren't in the memberships, so those organizations' band
+   * lists are read; one that can't be read only narrows the choice to the
+   * user's own bands. No memberships at all means no bands, as before
+   * organizations existed.
+   */
+  async #loadBands(
+    memberships: Membership[] | null,
+    token: string | null,
+  ): Promise<void> {
+    if (!memberships) {
+      activeBand.clear();
+      return;
+    }
+    const organizations = organizationsReachingEveryBand(memberships);
+    const organizationBands: OrganizationBands[] = await Promise.all(
+      organizations.map(async (organization) => ({
+        organization,
+        bands: token
+          ? ((await fetchOrganizationBands(token, organization.id)) ?? [])
+          : [],
+      })),
+    );
+    activeBand.setChoices(
+      bandChoicesFrom(memberships, organizationBands),
+      memberships,
+    );
+  }
+
   /** One `/users/me` read with the given token, or `unauthorized` if none. */
   async #readMe(token: string | null): Promise<MeResult> {
     return token ? fetchMe(token) : { status: "unauthorized" };
   }
 
-  #applyMe(me: {
-    id: string | null;
-    roles: string[];
-    partIds: string[];
-    instrumentGroups: string[];
-    name: string | null;
-    email: string | null;
-    profilePictureVersion: string | null;
-  }): void {
-    const capabilities = capabilitiesFrom(me.roles);
-    this.#isAdmin = capabilities.isAdmin;
-    this.#canManageMusic = capabilities.canManageMusic;
-    this.#canManageProjects = capabilities.canManageProjects;
-    this.#canReadLibrary = capabilities.canReadLibrary;
-    this.#canAccessCatalog = capabilities.canAccessCatalog;
+  #applyMe(me: Extract<MeResult, { status: "ok" }>): void {
+    this.#memberships = me.memberships;
+    this.#applyCapabilities(
+      effectiveRoles(me.memberships, activeBand.active, me.roles),
+    );
     this.#userId = me.id;
     this.#name = me.name;
     this.#email = me.email;
@@ -347,16 +458,9 @@ class AuthState {
     this.#instrumentGroups = me.instrumentGroups;
 
     if (browser) {
-      localStorage.setItem(IS_ADMIN_KEY, String(this.#isAdmin));
-      localStorage.setItem(CAN_MANAGE_MUSIC_KEY, String(this.#canManageMusic));
-      localStorage.setItem(
-        CAN_MANAGE_PROJECTS_KEY,
-        String(this.#canManageProjects),
-      );
-      localStorage.setItem(CAN_READ_LIBRARY_KEY, String(this.#canReadLibrary));
-      localStorage.setItem(
-        CAN_ACCESS_CATALOG_KEY,
-        String(this.#canAccessCatalog),
+      this.#persist(
+        MEMBERSHIPS_KEY,
+        this.#memberships && JSON.stringify(this.#memberships),
       );
       this.#persist(USER_ID_KEY, this.#userId);
       this.#persist(PROFILE_PICTURE_VERSION_KEY, this.#profilePictureVersion);
@@ -373,6 +477,29 @@ class AuthState {
         JSON.stringify(this.#instrumentGroups),
       );
     }
+  }
+
+  /** Sets and caches the role flags the given roles grant. */
+  #applyCapabilities(roles: string[]): void {
+    const capabilities = capabilitiesFrom(roles);
+    this.#isAdmin = capabilities.isAdmin;
+    this.#canManageMusic = capabilities.canManageMusic;
+    this.#canManageProjects = capabilities.canManageProjects;
+    this.#canReadLibrary = capabilities.canReadLibrary;
+    this.#canAccessCatalog = capabilities.canAccessCatalog;
+
+    if (!browser) return;
+    localStorage.setItem(IS_ADMIN_KEY, String(this.#isAdmin));
+    localStorage.setItem(CAN_MANAGE_MUSIC_KEY, String(this.#canManageMusic));
+    localStorage.setItem(
+      CAN_MANAGE_PROJECTS_KEY,
+      String(this.#canManageProjects),
+    );
+    localStorage.setItem(CAN_READ_LIBRARY_KEY, String(this.#canReadLibrary));
+    localStorage.setItem(
+      CAN_ACCESS_CATALOG_KEY,
+      String(this.#canAccessCatalog),
+    );
   }
 
   /** Stores a nullable value, or clears the key when there is nothing to store. */
@@ -428,6 +555,8 @@ class AuthState {
     localStorage.removeItem(PROFILE_PICTURE_VERSION_KEY);
     localStorage.removeItem(ASSIGNED_PART_IDS_KEY);
     localStorage.removeItem(INSTRUMENT_GROUPS_KEY);
+    localStorage.removeItem(MEMBERSHIPS_KEY);
+    activeBand.clear();
   }
 
   #clearSession(): void {
@@ -448,6 +577,7 @@ class AuthState {
     this.#profilePictureVersion = null;
     this.#assignedPartIds = [];
     this.#instrumentGroups = [];
+    this.#memberships = null;
   }
 }
 

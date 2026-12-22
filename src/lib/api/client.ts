@@ -1,4 +1,5 @@
 import { PUBLIC_API_BASE_URL } from "$env/static/public";
+import { activeBand } from "$lib/stores/activeBand.svelte";
 import { auth } from "$lib/stores/auth.svelte";
 
 /** The backend selects its version via a required `api-version` query param. */
@@ -13,6 +14,17 @@ const jsonHeaders = {
 
 function authHeader(token: string | null): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/**
+ * The active band, on every request. List endpoints narrow to it — projects
+ * and the roster to the band, the library to its organization — and writes that
+ * create something land in it; a single resource fetched by id ignores it. Left
+ * off when no band is active, which the API reads as "every band I can reach",
+ * so an API that predates bands sees the requests it always has.
+ */
+function bandHeader(bandId: string | null): Record<string, string> {
+  return bandId ? { "X-Band-Id": bandId } : {};
 }
 
 /**
@@ -54,6 +66,7 @@ async function authedFetch(
       ...init,
       headers: {
         ...authHeader(token),
+        ...bandHeader(activeBand.id),
         ...(init.headers as Record<string, string>),
       },
     });
@@ -291,8 +304,8 @@ async function del(
 
 /**
  * A typed fetch client bound to a single API version. Domain modules create
- * one each: `createClient("2.0")` for sheetmusic, `createClient("1.0")` for
- * the rest.
+ * one each; every module is on `createClient("2.0")` now that parts, projects
+ * and categories have v2 contracts.
  */
 export function createClient(version: ApiVersion) {
   return {

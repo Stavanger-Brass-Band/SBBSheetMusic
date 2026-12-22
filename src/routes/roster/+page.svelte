@@ -5,6 +5,8 @@
   import { UsersRound } from "@lucide/svelte";
   import { musicians as musiciansApi } from "$lib/api/musicians";
   import { auth } from "$lib/stores/auth.svelte";
+  import { activeBand } from "$lib/stores/activeBand.svelte";
+  import { organization } from "$lib/stores/organization.svelte";
   import type { InstrumentGroup, Musician } from "$lib/types";
   import {
     ownSectionIds,
@@ -105,6 +107,15 @@
     if (seat) openMember(seat.musician, seat.group);
     replaceListUrl([], page.url.pathname);
   });
+
+  // The roster is one band's. With one band in the organization that band is the
+  // organization, and its full name reads best; with several, the band is named.
+  let rosterName = $derived(
+    activeBand.active &&
+      activeBand.bandsOf(activeBand.active.organization.id).length > 1
+      ? activeBand.active.name
+      : organization.profile.name,
+  );
 </script>
 
 {#snippet sectionBand(section: RosterSection)}
@@ -121,7 +132,7 @@
 <div class="intro">
   <div>
     <h1 class="sbb-h1">Korpset</h1>
-    <p>Alle som spiller i Stavanger Brass Band.</p>
+    <p>Alle som spiller i {rosterName}.</p>
   </div>
   {#if sections.length}
     <div class="tally">
