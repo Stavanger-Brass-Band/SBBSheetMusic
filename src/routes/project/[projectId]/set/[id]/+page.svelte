@@ -48,6 +48,9 @@
     else loadFailed = true;
     project = catalogData(await projectsApi.get(projectId));
     loading = false;
+    // A link into another of the user's bands makes that band active — see
+    // `auth.followBand`. The page then mounts afresh for it.
+    auth.followBand(project?.bandId);
   }
 
   onMount(loadSet);

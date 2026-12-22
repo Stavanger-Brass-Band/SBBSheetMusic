@@ -7,7 +7,7 @@ import type {
   UpdateProjectRequest,
 } from "$lib/types";
 
-const client = createClient("1.0");
+const client = createClient("2.0");
 
 /**
  * `$filter` clause matching the projects running today — the server-side twin
@@ -21,7 +21,7 @@ function activeTodayFilter(): string {
 
 export const projects = {
   /**
-   * Server-side searched, sorted and paged project list using the v1 OData
+   * Server-side searched, sorted and paged project list using the OData
    * query options ($search / $orderby / $top / $skip). Returns one page of
    * results — like the sets endpoint it answers with a bare array, so callers
    * infer "has more" from a full page.

@@ -33,7 +33,9 @@
   async function openMenu() {
     open = true;
     await tick();
-    menuEl?.querySelector<HTMLElement>("[role='menuitem']")?.focus();
+    menuEl
+      ?.querySelector<HTMLElement>("[role='menuitem'], [role='menuitemradio']")
+      ?.focus();
   }
 
   function closeMenu() {

@@ -4,6 +4,7 @@
   import { page } from "$app/state";
   import { Dropdown, DropdownDivider, DropdownItem } from "flowbite-svelte";
   import { auth } from "$lib/stores/auth.svelte";
+  import { organization } from "$lib/stores/organization.svelte";
   import { navigationFor, sectionFor, type NavItem } from "$lib/navigation";
   import AccountMenu from "$lib/components/AccountMenu.svelte";
   import AccountIdentity from "$lib/components/AccountIdentity.svelte";
@@ -118,7 +119,12 @@
 <header class="topbar" class:collapsed={navCollapsed}>
   <div class="inner">
     <a class="brand" href="/" onclick={closeMenu}>
-      <img src="/img/logo.jpg" alt="SBB" width="38" height="38" />
+      <img
+        src={organization.profile.logoSrc}
+        alt={organization.profile.shortName}
+        width="38"
+        height="38"
+      />
       <span class="wordmark">Notearkiv</span>
     </a>
 

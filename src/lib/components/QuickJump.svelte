@@ -1,14 +1,17 @@
 <script lang="ts">
   import { Dialog } from "flowbite-svelte";
   import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import {
     ArrowRight,
     Folder,
     Music,
+    Repeat,
     Search,
     UsersRound,
   } from "@lucide/svelte";
   import { auth } from "$lib/stores/auth.svelte";
+  import { activeBand } from "$lib/stores/activeBand.svelte";
   import { musicians as musiciansApi } from "$lib/api/musicians";
   import { projects as projectsApi } from "$lib/api/projects";
   import { sheetMusic } from "$lib/api/sheetMusic";
@@ -17,6 +20,7 @@
   import { canOpenSetRoute } from "$lib/utils/setRoute";
   import {
     QUICK_JUMP_GROUP_LIMIT,
+    bandResults,
     flattenGroups,
     memberResults,
     pageResults,
@@ -101,6 +105,7 @@
       projects: projectRows,
       members: memberResults(musicians, query),
       pages: pageResults(allPages, query),
+      bands: bandResults(activeBand.choices, activeBand.id, query, page.url),
       capped: cappedKinds,
     }),
   );
@@ -276,6 +281,8 @@
     <Folder size={16} strokeWidth={1.8} />
   {:else if kind === "member"}
     <UsersRound size={16} strokeWidth={1.8} />
+  {:else if kind === "band"}
+    <Repeat size={16} strokeWidth={1.8} />
   {:else}
     <ArrowRight size={16} strokeWidth={1.8} />
   {/if}

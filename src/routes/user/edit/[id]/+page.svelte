@@ -14,13 +14,29 @@
   } from "@lucide/svelte";
   import { users as usersApi } from "$lib/api/users";
   import { parts as partsApi } from "$lib/api/parts";
+  import { musicians as musiciansApi } from "$lib/api/musicians";
   import {
     isPasswordAcceptable,
     readPasswordRejection,
     type PasswordRuleKey,
   } from "$lib/password";
   import { passwordPolicy } from "$lib/stores/passwordPolicy.svelte";
-  import { ROLES, holdsRole, type Role } from "$lib/roles";
+  import {
+    BAND_ROLES,
+    ORGANIZATION_ROLES,
+    ROLES,
+    holdsRole,
+    type Role,
+  } from "$lib/roles";
+  import { activeBand } from "$lib/stores/activeBand.svelte";
+  import {
+    holdsRoleAt,
+    membershipsOf,
+    roleTargetFor,
+    scopeOf,
+    withRole,
+    type RoleTarget,
+  } from "$lib/utils/activeBand";
   import { formatDateTime } from "$lib/utils/date";
   import { byCatalogOrder } from "$lib/utils/partOrder";
   import { profilePictureVersion } from "$lib/utils/profilePicture";
@@ -90,10 +106,11 @@
   // Brief confirmation after a status change lands (activate/deactivate).
   let statusSaved = $state("");
   let statusSavedTimer: ReturnType<typeof setTimeout> | undefined;
-  // The role currently being written, and the one that just landed — together
-  // they drive each row's save indicator.
-  let savingRole = $state<Role | null>(null);
-  let savedRole = $state<Role | null>(null);
+  // The role row currently being written, and the one that just landed —
+  // together they drive each row's save indicator. Keyed by `RoleRow.key`, since
+  // the same role can be a row once per band.
+  let savingRole = $state<string | null>(null);
+  let savedRole = $state<string | null>(null);
   let savedRoleTimer: ReturnType<typeof setTimeout> | undefined;
   let roleError = $state("");
 
@@ -126,7 +143,22 @@
         )),
   );
 
-  let assignedParts = $derived(user?.parts ?? []);
+  /**
+   * The parts the user plays in the active band, or `null` against an API that
+   * predates bands, where the user's own `parts` are the whole assignment.
+   *
+   * They can't be taken off the user: `GET /users/{id}` merges the parts of every
+   * band they play in into one list that says nothing of which band each is in,
+   * and the panel writes to one band — showing the merged list there would copy
+   * another band's parts into this one on the next save. The band's roster says
+   * it per band (`/musicians`, narrowed by the active band like every list).
+   */
+  let bandParts = $state<Part[] | null>(null);
+  // The band's parts didn't load. The panel then offers nothing to change rather
+  // than falling back to the merged list.
+  let bandPartsFailed = $state(false);
+
+  let assignedParts = $derived(bandParts ?? user?.parts ?? []);
   let pictureVersion = $derived(profilePictureVersion(user));
 
   /**
@@ -167,6 +199,27 @@
     catalogFailed = catalog === undefined;
   }
 
+  /**
+   * Reads the user's parts in the active band from its roster — see `bandParts`.
+   * The roster lists only members with at least one part, so not being on it
+   * means playing nothing in this band.
+   */
+  async function loadBandParts() {
+    bandPartsFailed = false;
+    if (!activeBand.active) {
+      bandParts = null;
+      return;
+    }
+    const roster = await musiciansApi.list().catch(() => undefined);
+    if (!roster) {
+      bandPartsFailed = true;
+      bandParts = [];
+      return;
+    }
+    const musician = roster.find((member) => member.id === id);
+    bandParts = [...(musician?.parts ?? [])].sort(byCatalogOrder);
+  }
+
   async function load() {
     loading = true;
     // The user carries their own fields, roles and assigned parts; the parts
@@ -176,6 +229,7 @@
     const [response] = await Promise.all([
       usersApi.get(id).catch(() => null),
       loadPartsCatalog(),
+      loadBandParts(),
     ]);
     // The API reports errors as a problem-details body, which the client parses
     // as happily as a real user, so trust the response only if it looks like one.
@@ -253,59 +307,142 @@
     }
   }
 
-  function hasRole(role: Role): boolean {
-    return holdsRole(user?.roles ?? [], role);
+  /**
+   * One row of the role picker: a role, and where it is held. `target` is `null`
+   * against an API that predates organizations, where a role is held nowhere in
+   * particular and the user's flat role list is all there is.
+   */
+  interface RoleRow {
+    key: string;
+    role: Role;
+    target: RoleTarget | null;
   }
 
-  /** Progress for one role's row — each row writes with no Lagre button. */
-  function roleSaveState(role: Role): SaveState {
-    if (savingRole === role) return "saving";
-    if (savedRole === role) return "saved";
-    return "idle";
+  interface RoleGroup {
+    heading: string | null;
+    rows: RoleRow[];
+  }
+
+  function roleRow(role: Role, target: RoleTarget | null): RoleRow {
+    return {
+      key: `${role}@${target?.band?.id ?? target?.organization.id ?? ""}`,
+      role,
+      target,
+    };
   }
 
   /**
-   * Grant or revoke one role, leaving the others alone — roles are independent
-   * grants that combine, so each row writes only itself. The list updates
-   * optimistically for an instant response; on failure the roles are re-read
-   * from the server so the picker can't drift from the real state.
+   * The roles as they are given while the active band is active — the page edits
+   * the user in that band, as the Stemmer panel does, and the band picker moves
+   * the same page to another band. With one band that is one list, as it has
+   * always been. With several, the band's own roles come first, then the
+   * organization's, under a heading saying they hold in every band of it.
    */
-  async function toggleRole(role: Role) {
+  let roleGroups = $derived.by((): RoleGroup[] => {
+    const band = activeBand.active;
+    if (!user || !band || !membershipsOf(user))
+      return [
+        { heading: null, rows: ROLES.map((role) => roleRow(role, null)) },
+      ];
+
+    const bands = activeBand.bandsOf(band.organization.id);
+    if (bands.length < 2)
+      return [
+        {
+          heading: null,
+          rows: ROLES.map((role) => roleRow(role, roleTargetFor(role, band))),
+        },
+      ];
+
+    return [
+      {
+        heading: band.name,
+        rows: BAND_ROLES.map((role) =>
+          roleRow(role, roleTargetFor(role, band)),
+        ),
+      },
+      {
+        heading: "Hele organisasjonen",
+        rows: ORGANIZATION_ROLES.map((role) =>
+          roleRow(role, roleTargetFor(role, band)),
+        ),
+      },
+    ];
+  });
+
+  function hasRole(row: RoleRow): boolean {
+    const memberships = user && membershipsOf(user);
+    return row.target && memberships
+      ? holdsRoleAt(memberships, row.role, row.target)
+      : holdsRole(user?.roles ?? [], row.role);
+  }
+
+  /** Progress for one role's row — each row writes with no Lagre button. */
+  function roleSaveState(row: RoleRow): SaveState {
+    if (savingRole === row.key) return "saving";
+    if (savedRole === row.key) return "saved";
+    return "idle";
+  }
+
+  /** The user with `row`'s role granted or revoked, for showing it before it lands. */
+  function withRoleChanged(
+    current: User,
+    row: RoleRow,
+    granted: boolean,
+  ): User {
+    const memberships = membershipsOf(current);
+    if (row.target && memberships)
+      return {
+        ...current,
+        memberships: withRole(memberships, row.role, row.target, granted),
+      };
+    const others = (current.roles ?? []).filter(
+      (assigned) => assigned.toLowerCase() !== row.role.toLowerCase(),
+    );
+    return { ...current, roles: granted ? [...others, row.role] : others };
+  }
+
+  /**
+   * Grant or revoke one role where its row holds it, leaving the others alone —
+   * roles are independent grants that combine, so each row writes only itself.
+   * The list updates optimistically for an instant response; on failure the user
+   * is re-read from the server so the picker can't drift from the real state.
+   */
+  async function toggleRole(row: RoleRow) {
     if (!user || savingRole !== null) return;
 
     const userId = user.id;
-    const previous = user.roles ?? [];
-    const held = hasRole(role);
+    const previous = user;
+    const held = hasRole(row);
+    const scope = row.target && scopeOf(row.target);
 
     clearTimeout(savedRoleTimer);
     savedRole = null;
-    savingRole = role;
+    savingRole = row.key;
     roleError = "";
-    user = {
-      ...user,
-      roles: held
-        ? previous.filter(
-            (assigned) => assigned.toLowerCase() !== role.toLowerCase(),
-          )
-        : [...previous, role],
-    };
+    user = withRoleChanged(user, row, !held);
 
     const response = await (
       held
-        ? usersApi.removeRole(userId, role)
-        : usersApi.assignRole(userId, role)
+        ? usersApi.removeRole(userId, row.role, scope)
+        : usersApi.assignRole(userId, row.role, scope)
     ).catch(() => null);
 
     savingRole = null;
     if (response?.ok) {
-      savedRole = role;
+      savedRole = row.key;
       savedRoleTimer = setTimeout(() => (savedRole = null), SAVED_VISIBLE_MS);
       return;
     }
 
     const fresh = await usersApi.get(userId).catch(() => null);
-    const roles = fresh?.id ? (fresh.roles ?? []) : previous;
-    if (user) user = { ...user, roles };
+    const restored = fresh?.id ? fresh : previous;
+    if (user)
+      user = {
+        ...user,
+        roles: restored.roles,
+        memberships: restored.memberships,
+      };
     roleError = held
       ? "Kunne ikke fjerne rollen. Prøv igjen."
       : "Kunne ikke gi rollen. Prøv igjen.";
@@ -326,12 +463,14 @@
     clearTimeout(partsSavedTimer);
     partsSaveState = "saving";
     partsError = "";
-    user = { ...user, parts: next };
+    if (bandParts) bandParts = next;
+    else user = { ...user, parts: next };
 
     const response = await usersApi
       .assignParts(
         userId,
         next.map((part) => part.id!),
+        activeBand.id,
       )
       .catch(() => null);
 
@@ -344,9 +483,13 @@
       return;
     }
 
-    const fresh = await usersApi.get(userId).catch(() => null);
-    const parts = fresh?.id ? (fresh.parts ?? []) : previous;
-    if (user) user = { ...user, parts };
+    if (bandParts) {
+      await loadBandParts();
+    } else {
+      const fresh = await usersApi.get(userId).catch(() => null);
+      const parts = fresh?.id ? (fresh.parts ?? []) : previous;
+      if (user) user = { ...user, parts };
+    }
     partsSaveState = "idle";
     partsError = "Kunne ikke lagre stemmene. Prøv igjen.";
   }
@@ -461,29 +604,42 @@
         <p class="hint">
           Velg rollene brukeren skal ha. En bruker kan ha flere roller, og
           rettighetene legges sammen. Endringer lagres med én gang.
+          {#if activeBand.hasSeveral}
+            Bytt korps i menyen øverst for å gi roller og stemmer i et annet
+            korps.
+          {/if}
         </p>
-        <div class="roles" role="group" aria-label="Roller">
-          {#each ROLES as role (role)}
-            <button
-              type="button"
-              class="role-option"
-              class:selected={hasRole(role)}
-              role="checkbox"
-              aria-checked={hasRole(role)}
-              disabled={savingRole !== null}
-              onclick={() => toggleRole(role)}
-            >
-              <span class="checkbox" aria-hidden="true">
-                {#if hasRole(role)}<Check size={13} strokeWidth={3} />{/if}
-              </span>
-              <span class="role">
-                <span class="role__name">{role}</span>
-                <span class="role__desc">{ROLE_DESCRIPTIONS[role]}</span>
-              </span>
-              <SaveIndicator state={roleSaveState(role)} />
-            </button>
-          {/each}
-        </div>
+        {#each roleGroups as group (group.heading)}
+          {#if group.heading}
+            <h3 class="sbb-overline role-group">{group.heading}</h3>
+          {/if}
+          <div
+            class="roles"
+            role="group"
+            aria-label={group.heading ? `Roller – ${group.heading}` : "Roller"}
+          >
+            {#each group.rows as row (row.key)}
+              <button
+                type="button"
+                class="role-option"
+                class:selected={hasRole(row)}
+                role="checkbox"
+                aria-checked={hasRole(row)}
+                disabled={savingRole !== null}
+                onclick={() => toggleRole(row)}
+              >
+                <span class="checkbox" aria-hidden="true">
+                  {#if hasRole(row)}<Check size={13} strokeWidth={3} />{/if}
+                </span>
+                <span class="role">
+                  <span class="role__name">{row.role}</span>
+                  <span class="role__desc">{ROLE_DESCRIPTIONS[row.role]}</span>
+                </span>
+                <SaveIndicator state={roleSaveState(row)} />
+              </button>
+            {/each}
+          </div>
+        {/each}
         {#if roleError}<p class="err">{roleError}</p>{/if}
       </section>
     </div>
@@ -505,7 +661,8 @@
         }}
       />
 
-      <!-- Stemmer -->
+      <!-- Stemmer — the parts the user plays in the active band; the band
+           picker moves the page to another band's. -->
       <section class="panel">
         <div class="panel-head parts-head">
           <h2 class="sbb-h3">Stemmer</h2>
@@ -515,6 +672,7 @@
               size="sm"
               onclick={openPicker}
               disabled={catalogFailed ||
+                bandPartsFailed ||
                 partsSaveState === "saving" ||
                 availableParts.length === 0}
               title={availableParts.length === 0
@@ -536,7 +694,14 @@
         {/if}
         {#if partsError}<p class="err">{partsError}</p>{/if}
 
-        {#if assignedParts.length === 0}
+        {#if bandPartsFailed}
+          <p class="err">
+            Kunne ikke laste stemmene brukeren spiller i korpset.
+            <button type="button" class="retry" onclick={loadBandParts}>
+              Prøv igjen
+            </button>
+          </p>
+        {:else if assignedParts.length === 0}
           <div class="part-empty">
             <span class="part-empty__icon"><Music size={20} /></span>
             <p class="part-empty__title">Ingen stemmer lagt til</p>
@@ -893,6 +1058,12 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+  .role-group {
+    margin: 20px 0 10px;
+  }
+  .role-group:first-of-type {
+    margin-top: 4px;
   }
   .role-option {
     display: flex;

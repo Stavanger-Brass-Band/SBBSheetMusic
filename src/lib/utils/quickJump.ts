@@ -8,14 +8,14 @@
  * they are drawn under.
  */
 
-import type { NavItem } from "$lib/navigation";
-import type { MusicSet, Musician, Project } from "$lib/types";
+import { bandSwitchHref, type NavItem } from "$lib/navigation";
+import type { BandChoice, MusicSet, Musician, Project } from "$lib/types";
 import { formatDmyShort } from "./date";
 import { rosterSections } from "./roster";
 import { setRouteFor, type SetRouteCapabilities } from "./setRoute";
 
 /** What a row stands for. Decides its group, its heading and its icon. */
-export type QuickJumpKind = "set" | "project" | "member" | "page";
+export type QuickJumpKind = "set" | "project" | "member" | "page" | "band";
 
 export interface QuickJumpResult {
   /**
@@ -220,6 +220,7 @@ export function quickJumpGroups(sources: {
   projects: QuickJumpResult[];
   members: QuickJumpResult[];
   pages: QuickJumpResult[];
+  bands?: QuickJumpResult[];
   /**
    * The kinds whose API page came back full. Taken from the raw response rather
    * than from the rows above, because mapping can drop some — a set with no route
@@ -255,7 +256,47 @@ export function quickJumpGroups(sources: {
       results: sources.pages,
       capped: false,
     },
+    {
+      kind: "band" as const,
+      heading: "Korps",
+      results: sources.bands ?? [],
+      capped: false,
+    },
   ].filter((group) => group.results.length > 0);
+}
+
+/**
+ * The other bands to switch to, filtered by band or organization name — the band
+ * picker's second home, after the account menu. Offered only when there is a
+ * band to switch to; the active one is left out, since choosing it does nothing.
+ * The organization is named when the bands span more than one.
+ */
+export function bandResults(
+  bands: BandChoice[],
+  activeBandId: string | null,
+  query: string,
+  /** The page quick jump was opened on, which the switch keeps the reader on. */
+  from: { pathname: string; search: string } = { pathname: "/", search: "" },
+): QuickJumpResult[] {
+  const needle = query.trim().toLowerCase();
+  const spansOrganizations =
+    new Set(bands.map((band) => band.organization.id)).size > 1;
+
+  return bands
+    .filter(
+      (band) =>
+        band.id !== activeBandId &&
+        (!needle ||
+          matches(band.name, needle) ||
+          matches(band.organization.name, needle)),
+    )
+    .map((band) => ({
+      id: `band-${band.id}`,
+      kind: "band" as const,
+      label: `Bytt til ${band.name}`,
+      detail: spansOrganizations ? band.organization.name : undefined,
+      href: bandSwitchHref(from, band.id),
+    }));
 }
 
 /** Every row in display order — what the arrow keys walk. */

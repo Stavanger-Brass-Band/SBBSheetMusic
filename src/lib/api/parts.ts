@@ -1,7 +1,7 @@
 import { createClient } from "./client";
 import type { Part, PartRequest } from "$lib/types";
 
-const client = createClient("1.0");
+const client = createClient("2.0");
 
 export const parts = {
   // Aliases are a related collection the collection endpoint omits by default —

@@ -93,6 +93,50 @@ Global state is **rune-class singletons** in `src/lib/stores/*.svelte.ts`:
 - `catalog` (`catalog.svelte.ts`) — cached music sets / active projects. **Mutate
   via its methods** (`setMusicSets`, `addMusicSet`, …), never by mutating arrays
   in components.
+- `activeBand` (`activeBand.svelte.ts`) — the band the app works in and the ones
+  the user can switch to. Free of API imports on purpose (`client.ts` reads it
+  on every request); `auth` fills it from `/users/me`.
+- `organization` (`organization.svelte.ts`) — the active organization's name and
+  logo for the header, login page, page title and roster lead, falling back to
+  SBB's bundled ones.
+
+## Organizations and bands (multi-band)
+
+The library (sets, parts, categories) belongs to an **organization**; projects
+and the roster belong to a **band** (UI: "korps"). Spec: the Claude Doc
+"Notearkiv for flere korps – spesifikasjon". The model is pure and tested in
+`src/lib/utils/activeBand.ts`.
+
+- **Roles live in memberships** (`/users/me` → `memberships`): Musikant and
+  Prosjektleder in a band (`BAND_ROLES`), the rest in the organization.
+  Noteansvarlig/Admin reach every band of their organization, so `auth` reads
+  those organizations' bands (`GET /organizations/{id}/bands`). The capability
+  flags count only the **active band's** roles plus its organization's
+  (`effectiveRoles`); switching band recounts them. An API without
+  `memberships` (`null`, see `membershipsOf`) falls back to the flat `roles`.
+- **`X-Band-Id`** goes on every request (`client.ts`); lists narrow to it and
+  creates land in it. Never send a band the user can't reach — lists answer 404.
+- **Switching** is a link to the current page plus `?band=<id>`
+  (`bandSwitchHref`; account menu, quick jump). The root layout carries it out
+  and clears the param. The reader **stays on the page** if the new band can
+  show it (`pathAfterBandSwitch`): a project page goes to its list (a project
+  is one band's), another organization's set/part/user to its list, a section
+  the new roles don't reach to Hjem — and such a page is left _before_ the
+  switch, or it would remount, load its project and switch back. Pages are
+  keyed on the active band, so the one stayed on remounts and refetches.
+  Opening a project of another of the user's bands switches to it
+  (`auth.followBand`), a set of another organization likewise
+  (`auth.followOrganization`). Choosing the active band does nothing.
+- **The user editor edits the user in the active band**: "Roller" shows
+  the band's roles plus the organization's (labelled as holding in every band),
+  "Stemmer" reads the band's parts from its roster — `GET /users/{id}`
+  merges every band's parts into one list, so it can't be used for that.
+- **With one band the app never mentions bands** — the picker, the Korps column,
+  band headings in the role editor and the band select in user dialogs all show
+  only when there is more than one.
+- Role writes name where the role is held (`assignRole/removeRole(…, scope)`);
+  new users join a band (`bandId`); `POST /users/memberships` adds an existing
+  account to one. `/organization` (Admin) edits the profile, logo and bands.
 
 ## API layer (`src/lib/api/`)
 
@@ -120,8 +164,10 @@ Global state is **rune-class singletons** in `src/lib/stores/*.svelte.ts`:
   would spend a consumed one) and replays the request. Only if refresh is
   missing or rejected does `endExpiredSession()` send the user to
   `/login?expired=1`.
-- **Version split:** sheetmusic-set, user and auth endpoints → **v2.0**;
-  projects, parts, categories → **v1.0**.
+- **Everything runs on v2.0.** Projects, parts and categories moved off v1.0
+  when they gained an owner (`bandId` / `organizationId`, v2 responses only);
+  v1 is deprecated and nothing calls it. This needs an API release that has v2
+  for them — prod before that answers 400.
 - **Auth must stay on v2.** v1's `/token` validates the _legacy HMAC_ password
   hash; v2's validates the **Identity** one, and the endpoints that write
   passwords (register, update, forgot/reset) are Identity-backed — `forgot`/
@@ -239,7 +285,7 @@ accent (`#EA5B0C`).
   `navigationFor(capabilities)` returns the `primary` row (Hjem, Arkivliste,
   Prosjekter, Korpset — capped at four) and two groups folded behind "Mer":
   `tools` (Øving, offered to everyone) and `admin` (Stemmekatalog, Kategorier,
-  Brukere). Every entry is gated on the same flag that guards its page. Since
+  Brukere, Organisasjon). Every entry is gated on the same flag that guards its page. Since
   every member has a "Mer" now, a Musikant's row collapses below `TABLET_WIDTH`
   too. Two things read it: the `Header`, and `QuickJump`,
   which offers the same destinations as its standing answer. The header's
